@@ -1,4 +1,4 @@
-const CACHE = 'flashword-v10';
+const CACHE = 'flashword-v11';
 const ASSETS = [
   './',
   './index.html',

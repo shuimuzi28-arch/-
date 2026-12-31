@@ -124,8 +124,8 @@
   return {
     appName: '闪记词',
     subtitle: '一图一词 · 3 秒速记',
-    version: '1.5.0',
-    builtinVocabVersion: 2,
+    version: '1.5.1',
+    builtinVocabVersion: 3,
     storageKey: 'flashword.v1',
     groupSize: 100,
     characters: CHARACTERS,

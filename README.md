@@ -2,7 +2,7 @@
 
 纯本地、免登录的手机端英语速记 PWA。所有词库、图片、学习进度与文章均保存在浏览器 `localStorage`，无后端、无网络依赖；直接打开 `index.html` 即可使用，也可添加到手机主屏幕像 App 一样离线运行。
 
-当前版本：**v1.5.0**（离线缓存 `flashword-v10`；支持手机 PWA 安装与 Android APK 安装包）
+当前版本：**v1.5.1**（离线缓存 `flashword-v11`；支持手机 PWA 安装与 Android APK 安装包）
 
 ---
 
@@ -26,7 +26,7 @@
 
 ---
 
-## 内置词库本地数据升级合并逻辑（v1.5.0）
+## 内置词库本地数据升级合并逻辑（v1.5.0 / v1.5.1）
 
 ### 背景
 
@@ -36,7 +36,7 @@
 
 ### 触发机制
 
-- `src/config.js` 定义 `builtinVocabVersion: 2`，作为内置词表的数据版本号（与 App 展示版本 `version` 分离）。
+- `src/config.js` 定义 `builtinVocabVersion: 3`（v1.5.0 为 `2`），作为内置词表的数据版本号（与 App 展示版本 `version` 分离）；v1.5.1 升到 `3` 用于把扩充词表的语义配图重新映射后自动刷新到已安装用户的本地词库。
 - `Storage.normalize()` 将旧数据的 `builtinVocabVersion` 默认补为 `0`。
 - 启动时 `App.init()` 调用 `Storage.ensureInitialized(BuiltinLists.getBuiltinLibraries())`：当 `state.builtinVocabVersion < Config.builtinVocabVersion` 时，对每个已存在的内置词库执行 `mergeBuiltinLibrary(oldLib, freshLib)`，随后把 `state.builtinVocabVersion` 更新为当前版本并写回本地存储。
 - 升级只执行一次；重复启动不会重复合并。
@@ -46,14 +46,14 @@
 以**新版内置词表为基底**，按 `Id.normalizeWord(en)`（去空格、转小写）对齐旧词：
 
 1. **新增词**：新版词表中的所有词全部进入合并结果，这是 5000 词生效的来源。
-2. **用户手工改写**：`LibraryService.updateWord()` 会给被编辑的词条打上 `userEdited: true`；合并时若旧词带 `userEdited` 或 `customImage`，保留用户改过的中文释义、音标、词性与自定义图片，其余字段取自新版。
+2. **用户手工改写**：`LibraryService.updateWord()` 会给被编辑的词条打上 `userEdited: true`（若修改过 emoji 再打 `emojiEdited: true`）；合并时保留用户改过的中文释义、音标、词性、手选 emoji 与自定义图片，其余字段取自新版。
 3. **用户新增词条**：旧库中不在新版词表内、且带 `userEdited / customImage / userAdded` 标记的词条追加到库末尾。
 4. **用户删除的旧内置词**：不回填（避免把用户主动删掉的旧词重新塞回来）。
 5. **库名与用户数据**：保留用户改过的内置库名称；自定义导入词库、学习进度（`stats`）、错词本（`mistakes`）、自定义分组（`customGroups`）、分组进度与文章（`groupProgress`）以及全部设置均不受影响。
 
 ### 缓存联动与兜底
 
-- `sw.js` 使用 cache-first 策略，缓存名随脚本变更升级（`flashword-v10`），激活时清理旧缓存并 `clients.claim()`，确保旧版 `storage.js` 不会被离线缓存继续命中。
+- `sw.js` 使用 cache-first 策略，缓存名随脚本变更升级（`flashword-v11`），激活时清理旧缓存并 `clients.claim()`，确保旧版 `storage.js` 不会被离线缓存继续命中。
 - 若需要无条件重置内置词库，可在「设置 → 恢复内置词库」操作：直接以最新 5000 词替换 5 套内置库，自定义词库与修改词库不受影响。
 
 ### 回归测试
@@ -68,7 +68,7 @@
 ```
 index.html                   # PWA 入口（按顺序加载全部脚本）
 manifest.webmanifest         # PWA 清单
-sw.js                        # 离线缓存（cache-first，版本 flashword-v10）
+sw.js                        # 离线缓存（cache-first，版本 flashword-v11）
 src/
   config.js                  # 全局配置、主题、人物形象、builtinVocabVersion
   data/
@@ -123,7 +123,7 @@ python android/build-apk.py \
   --sdk <Android SDK 目录> \
   --jdk <JDK 17 目录> \
   --keystore <签名 keystore 路径> \
-  --out FlashWord-v1.5.0.apk
+  --out FlashWord-v1.5.1.apk
 ```
 
 签名 keystore 保存在本地 `android/flashword.keystore`（已加入 `.gitignore`，不会上传至仓库），**请妥善备份**：后续版本必须使用同一 keystore 签名，才能覆盖安装升级而不丢学习数据。APK 使用 v2/v3 签名方案，`minSdkVersion 24`（Android 7.0+）。
@@ -136,3 +136,4 @@ python android/build-apk.py \
 - **v1.3.0**：100 词分组速记与中英对照文章生成。
 - **v1.4.0**：首页合并入口、内置 30 词范文、按进度加载分组。
 - **v1.5.0**：「速记文章」独立页、分组新建/删除与逐组选词、内置词库扩至 5000 词、旧本地数据自动升级合并。
+- **v1.5.1**：大幅扩充语义映射（1154 条概念规则 + 分级单字特征识别），重算扩充词表配图，修复「牛/民族/克/粗糙的/外面的」等词落入默认书本/星星兜底的问题；本地词库随 `builtinVocabVersion: 3` 自动刷新，保留用户手选配图与编辑。

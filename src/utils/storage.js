@@ -93,6 +93,10 @@
         if (ow.phonetic) copy.phonetic = ow.phonetic;
         if (ow.pos) copy.pos = ow.pos;
       }
+      if (ow.emojiEdited) {
+        copy.emoji = ow.emoji;
+        copy.scene = ow.scene;
+      }
       if (ow.customImage) copy.customImage = ow.customImage;
       return copy;
     });

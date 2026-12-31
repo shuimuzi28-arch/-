@@ -187,7 +187,9 @@
     const lib = getLibrary(state, libId);
     const idx = lib.words.findIndex(function (w) { return w.id === wordId; });
     if (idx === -1) throw new Errors.NotFoundError('词条不存在');
-    lib.words[idx] = Object.assign({}, lib.words[idx], patch, { userEdited: true });
+    const next = Object.assign({}, lib.words[idx], patch, { userEdited: true });
+    if (Object.prototype.hasOwnProperty.call(patch || {}, 'emoji')) next.emojiEdited = true;
+    lib.words[idx] = next;
     return lib.words[idx];
   }
 

@@ -12,6 +12,7 @@ const Storage = require('../src/utils/storage.js');
 const Theme = require('../src/utils/theme.js');
 const BuiltinLists = require('../src/data/builtin-lists.js');
 const SemanticMap = require('../src/data/semantic-map.js');
+const VocabExtra = require('../src/data/vocab-extra.js');
 const PoseCatalog = require('../src/data/pose-catalog.js');
 const ImageService = require('../src/services/image-service.js');
 const LibraryService = require('../src/services/library-service.js');
@@ -74,7 +75,15 @@ test('导入解析支持 CSV / TXT / JSON 并自动去重、自动配图', () =>
 test('语义映射命中中文与英文关键词', () => {
   assert.equal(SemanticMap.mapWord('apple', '苹果').emoji, '🍎');
   assert.equal(SemanticMap.mapWord('xylophone', '漂亮的花园').emoji, '🌺');
-  assert.equal(SemanticMap.mapWord('zebra', '未知词').matched, false);
+  assert.equal(SemanticMap.mapWord('qqqzzz', '阿巴阿巴').matched, false);
+  // 扩充词表具体词不得落入默认书本/星星兜底
+  assert.equal(SemanticMap.mapWord('outer', '外面的').emoji, '🚪');
+  assert.equal(SemanticMap.mapWord('folk', '民族').emoji, '👥');
+  assert.equal(SemanticMap.mapWord('ox', '牛').emoji, '🐂');
+  assert.equal(SemanticMap.mapWord('rough', '粗糙的').emoji, '🪨');
+  assert.equal(SemanticMap.mapWord('gram', '克').emoji, '⚖️');
+  assert.equal(SemanticMap.mapWord('garlic', '大蒜').emoji, '🧄');
+  assert.equal(SemanticMap.mapWord('jewel', '宝石').emoji, '💎');
 });
 
 test('修改词库自动去重且可重复学习', () => {
@@ -417,6 +426,8 @@ test('旧版本地词库自动升级合并至 5000 词，保留用户编辑与�
   LibraryService.updateWord(oldState, first.id, editedWord.id, { zh: '我改过的释义' });
   const imageWord = first.words[1];
   LibraryService.updateWord(oldState, first.id, imageWord.id, { customImage: 'data:image/png;base64,abc' });
+  const emojiWord = first.words[2];
+  LibraryService.updateWord(oldState, first.id, emojiWord.id, { emoji: '🦄', customImage: '' });
   first.name = '我改名的日常词库';
   oldState.customGroups[first.id] = [{ id: 'g1', name: '自选', wordKeys: [editedWord.en] }];
   oldState.stats.studied = 42;
@@ -441,6 +452,8 @@ test('旧版本地词库自动升级合并至 5000 词，保留用户编辑与�
     assert.equal(builtins[0].name, '我改名的日常词库');
     assert.equal(builtins[0].words.find((w) => w.en === editedWord.en).zh, '我改过的释义');
     assert.equal(builtins[0].words.find((w) => w.en === imageWord.en).customImage, 'data:image/png;base64,abc');
+    assert.equal(builtins[0].words.find((w) => w.en === emojiWord.en).emoji, '🦄');
+    assert.equal(builtins[1].words.find((w) => w.en === 'outer').emoji, '🚪');
     assert.ok(upgraded.libraries.find((l) => l.id === oldCustom.id));
     assert.equal(upgraded.customGroups[first.id].length, 1);
     assert.equal(upgraded.stats.studied, 42);
@@ -450,4 +463,25 @@ test('旧版本地词库自动升级合并至 5000 词，保留用户编辑与�
   } finally {
     globalThis.localStorage = prev;
   }
+});
+
+test('内置 5000 词配图与语义映射一致，且常见具体词不使用默认兜底', () => {
+  const fresh = BuiltinLists.getBuiltinLibraries();
+  const all = fresh.flatMap((lib) => lib.words);
+  assert.equal(all.length, 5000);
+  const extraWords = new Set(Object.values(VocabExtra).flat().map((r) => r[0].toLowerCase()));
+  const mismatched = all.filter((w) => extraWords.has(w.en.toLowerCase())
+    && SemanticMap.mapWord(w.en, w.zh).emoji !== w.emoji);
+  assert.equal(mismatched.length, 0, '扩充词表 emoji 应与 SemanticMap 同步');
+  const target = {
+    outer: '🚪', folk: '👥', ox: '🐂', rough: '🪨', gram: '⚖️',
+    ant: '🐜', cow: '🐂', pig: '🐷', red: '🔴', garlic: '🧄', jewel: '💎'
+  };
+  Object.keys(target).forEach((en) => {
+    const w = all.find((x) => x.en === en);
+    assert.ok(w, '存在词 ' + en);
+    assert.equal(w.emoji, target[en], en + ' 的配图应贴合词义');
+  });
+  const matched = all.filter((w) => SemanticMap.mapWord(w.en, w.zh).matched).length;
+  assert.ok(matched / all.length > 0.55, '语义命中率应超过 55%');
 });
