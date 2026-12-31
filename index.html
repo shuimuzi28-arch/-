@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#5B6CFF">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="闪记词">
+  <meta name="description" content="一图一词 · 3 秒闪记英语单词，支持自定义词库导入与错词重学">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <title>闪记词 · 一图一词 3 秒速记</title>
+  <link rel="stylesheet" href="src/styles/main.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <main id="view-root" class="view-root"></main>
+    <nav id="tabbar" class="tabbar" aria-label="主导航"></nav>
+  </div>
+
+  <script src="src/config.js"></script>
+  <script src="src/errors.js"></script>
+  <script src="src/utils/id.js"></script>
+  <script src="src/utils/storage.js"></script>
+  <script src="src/utils/dom.js"></script>
+  <script src="src/data/builtin-lists.js"></script>
+  <script src="src/data/semantic-map.js"></script>
+  <script src="src/services/image-service.js"></script>
+  <script src="src/services/library-service.js"></script>
+  <script src="src/services/mistake-service.js"></script>
+  <script src="src/services/study-service.js"></script>
+  <script src="src/ui/widgets.js"></script>
+  <script src="src/ui/views/home.js"></script>
+  <script src="src/ui/views/libraries.js"></script>
+  <script src="src/ui/views/mistakes.js"></script>
+  <script src="src/ui/views/settings.js"></script>
+  <script src="src/ui/views/study.js"></script>
+  <script src="src/ui/app.js"></script>
+</body>
+</html>

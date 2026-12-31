@@ -1,0 +1,13 @@
+{
+  "name": "闪记词 · 一图一词 3 秒速记",
+  "short_name": "闪记词",
+  "description": "无需登录的英语速记应用，导入词库、图像联想、3 秒自动切换、错词重学",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F5F6FB",
+  "theme_color": "#5B6CFF",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
