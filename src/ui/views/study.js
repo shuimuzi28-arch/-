@@ -86,6 +86,13 @@
     host.appendChild(stage);
     host.appendChild(controls);
 
+    function persist() {
+      if (!session.completed && StudyService.saveProgress) {
+        StudyService.saveProgress(app.state, session);
+      }
+      app.save();
+    }
+
     function updateProgress() {
       const done = Math.min(session.index, session.stats.total);
       progressFill.style.width = (done / session.stats.total * 100).toFixed(1) + '%';
@@ -203,7 +210,7 @@
         card.appendChild(grid);
       }
 
-      card.appendChild(el('div', { class: 'study-swipe-hint study-hint-el', text: '← 左滑下一个' }));
+      card.appendChild(el('div', { class: 'study-swipe-hint study-hint-el', text: '← 3 秒内左滑通过 · 超时收录错词' }));
       attachSwipe(card);
       return card;
     }
@@ -263,12 +270,19 @@
       feedbackTimer = setTimeout(function () { advance(); }, Config.feedbackMs);
     }
 
+    function markPassed(word) {
+      if (!Array.isArray(session.passedKeys)) session.passedKeys = [];
+      const key = PW.Id && PW.Id.normalizeWord ? PW.Id.normalizeWord(word.en) : String(word.en || '').toLowerCase();
+      if (session.passedKeys.indexOf(key) === -1) session.passedKeys.push(key);
+    }
+
     function onAnswer(isCorrect, chosenNode) {
       if (answered || leaving || paused || session.index >= session.queue.length) return;
       const card = DOM.$('.study-card', stage);
       if (!card) return;
       const item = session.queue[session.index];
       StudyService.recordResult(app.state, session, item, isCorrect ? 'correct' : 'wrong');
+      if (isCorrect) markPassed(item.word);
       app.save();
       updateProgress();
 
@@ -286,25 +300,34 @@
       const card = DOM.$('.study-card', stage);
       if (!card) return;
       const item = session.queue[session.index];
-      const outcome = session.modeObj.quiz ? 'timeout' : 'skipped';
-      StudyService.recordResult(app.state, session, item, outcome);
+      // 3 秒门禁：所有模式超时一律判失败并收录错词库，直至通过为止
+      StudyService.recordResult(app.state, session, item, 'timeout');
       app.save();
       updateProgress();
-
-      if (session.modeObj.quiz) {
-        showFeedback(false, '⏱ 超时 · 已加入修改词库', null, card);
-        DOM.toast('超时已收录：' + item.word.en);
-      } else {
-        advance();
-      }
+      showFeedback(false, '⏱ 超时 · 已加入修改词库 · ' + item.word.en, null, card);
+      DOM.toast('超时已收录：' + item.word.en);
     }
 
     function skipNext() {
       if (answered || leaving || paused || session.index >= session.queue.length) return;
       const item = session.queue[session.index];
-      StudyService.recordResult(app.state, session, item, 'skipped');
+      if (session.modeObj.quiz) {
+        // 答题模式点「下一个」视为放弃作答，按超时收录
+        onTimeout();
+        return;
+      }
+      // 3 秒内手动切换（左滑 / 点下一个）即判通过
+      StudyService.recordResult(app.state, session, item, 'correct');
+      markPassed(item.word);
       app.save();
-      advance();
+      updateProgress();
+      if (session.isMistakeBook) {
+        const card = DOM.$('.study-card', stage);
+        if (card) showFeedback(true, '✓ 已通过，移出修改词库 · ' + item.word.en, null, card);
+        else advance();
+      } else {
+        advance();
+      }
     }
 
     function advance() {
@@ -319,6 +342,7 @@
         answered = false;
         paused = false;
         session.index += 1;
+        persist();
         if (session.index >= session.queue.length) {
           showComplete();
         } else {
@@ -353,10 +377,18 @@
     }
 
     function showComplete() {
+      session.completed = true;
+      // 整轮完成后保留记录， stats / passedKeys 落盘供对应模式页查看与重来
+      if (StudyService.saveProgress) {
+        StudyService.saveProgress(app.state, session);
+      }
       StudyService.finishSession(app.state);
-      const unlocked = PW.ArticleService && PW.ArticleService.markFromSession
-        ? PW.ArticleService.markFromSession(app.state, session).unlockedGroups || []
-        : [];
+      const markRes = PW.ArticleService && PW.ArticleService.markFromSession
+        ? PW.ArticleService.markFromSession(app.state, session)
+        : { unlockedGroups: [] };
+      const unlocked = Array.from(new Set(
+        (markRes.unlockedGroups || []).concat(session.unlockedGroups || [])
+      ));
       app.save();
       app.refreshTabbar();
       stopTimer();
@@ -414,7 +446,7 @@
             type: 'button', class: 'btn btn--primary btn--block', text: '再来一轮',
             onclick: function () {
               finish();
-              app.startStudy(session.libraryId, session.mode);
+              app.startStudy(session.libraryId, session.mode, { restart: true });
             }
           }),
           el('button', {

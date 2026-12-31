@@ -82,7 +82,10 @@
           box.appendChild(el('div', { class: 'group-row' + (progress.done ? ' is-done' : '') }, [
             el('div', { class: 'group-row__main' }, [
               el('div', { class: 'group-row__title', text: g.label + ' · ' + g.range }),
-              el('div', { class: 'group-row__sub', text: '共 ' + g.words.length + ' 词 · 已完成 ' + progress.modes.length + '/5 模式' }),
+              el('div', {
+                class: 'group-row__sub',
+                text: '共 ' + g.words.length + ' 词 · 速记已通过 ' + (progress.passedCount || 0) + ' 词 · 已完成 ' + progress.modes.length + '/5 模式'
+              }),
               modeDots(progress)
             ]),
             el('div', { class: 'group-row__actions' }, [

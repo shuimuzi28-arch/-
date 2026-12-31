@@ -25,7 +25,9 @@ function makeNode(tag) {
       return {
         fillRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {},
         moveTo() {}, lineTo() {}, arcTo() {}, closePath() {}, save() {}, restore() {},
-        quadraticCurveTo() {}, translate() {}, roundRect() {}, fillText() {}
+        quadraticCurveTo() {}, translate() {}, roundRect() {}, fillText() {},
+        createLinearGradient() { return { addColorStop() {} }; },
+        createRadialGradient() { return { addColorStop() {} }; }
       };
     },
     toDataURL() { return 'data:image/png;base64,stub'; }
@@ -82,17 +84,23 @@ test('wordPicture 合成人物层与物件层，且支持三档人物形象切�
   PW.ImageService.setCharacterStyle('soft');
   const box = PW.Widgets.wordPicture(word, { style: 'minimal' });
   assert.equal(box.className, 'word-picture');
-  assert.equal(box.children.length, 2);
+  assert.equal(box.children.length, 4);
   assert.equal(box.children[0].className, 'word-picture__base');
   assert.ok(box.children[0].getAttribute('src').startsWith('data:image/png;base64,'));
-  assert.equal(box.children[1].className, 'word-picture__pose');
-  assert.equal(box.children[1].getAttribute('src'), 'assets/character/poses-soft/point_open_mid.webp');
-  assert.equal(box.children[1].getAttribute('style'), 'left:6%;top:38%;width:40%');
+  assert.equal(box.children[1].className, 'word-picture__shadow');
+  assert.equal(box.children[1].getAttribute('style'), 'left:72%;top:49.68%;width:34%;background:#C9DDF2');
+  assert.equal(box.children[2].className, 'word-picture__pose');
+  assert.equal(box.children[2].getAttribute('src'), 'assets/character/poses-soft/point_open_mid.webp');
+  assert.equal(box.children[2].getAttribute('style'), 'left:6%;top:38%;width:40%');
+  assert.equal(box.children[3].className, 'word-picture__prop');
+  assert.equal(box.children[3].getAttribute('src'), 'assets/emoji/2708.png');
+  assert.equal(box.children[3].getAttribute('style'), 'left:72%;top:28%;width:34%');
 
   PW.ImageService.setCharacterStyle('none');
   const plain = PW.Widgets.wordPicture(word, { style: 'minimal' });
-  assert.equal(plain.className, 'word-pic__single');
-  assert.equal(plain.children.length, 0);
+  assert.equal(plain.className, 'word-thumb word-pic__single');
+  assert.equal(plain.children.length, 2);
+  assert.equal(plain.children[1].getAttribute('src'), 'assets/emoji/2708.png');
   PW.ImageService.setCharacterStyle('soft');
 });
 
@@ -257,6 +265,79 @@ test('速记文章页可从行内选词增删单词并删除分组', async () =>
   assert.equal(PW.ArticleService.findGroup(app.state, lib, g.id), null);
 });
 
+test('学习记录保存在对应模式页面，首页无单独学习记录按钮，每个模式独立成页', () => {
+  const PW = globalThis.PW;
+  const app = PW.App;
+  app.state = PW.Storage.createState(PW.BuiltinLists.getBuiltinLibraries());
+  const lib = app.state.libraries[0];
+  app.prefs = { libId: lib.id, mode: 1 };
+  const s1 = PW.StudyService.buildSession(app.state, lib.id, 1, { shuffle: false });
+  s1.index = 5;
+  s1.stats.correct = 3;
+  s1.stats.wrong = 2;
+  PW.StudyService.saveProgress(app.state, s1);
+  const s4 = PW.StudyService.buildSession(app.state, lib.id, 4, { shuffle: false });
+  s4.index = 2;
+  PW.StudyService.saveProgress(app.state, s4);
+
+  const home = makeNode('div');
+  PW.Views.Home.render(home, app);
+  assert.equal(findAll(home, 'feature-entry--records').length, 0, '首页不应有独立学习记录按钮');
+  assert.equal(findAll(home, 'sticky-cta__restart').length, 0);
+  assert.equal(findAll(home, 'mode-item__rec').length, 2, '模式项应显示各自的学习记录数');
+  const ctaBtn = findAll(findAll(home, 'sticky-cta')[0], 'btn--primary')[0];
+  assert.equal(ctaBtn.textContent, '进入');
+
+  // 点击模式项只选中，不直接进入模式页；需点击底部「进入」按钮
+  findAll(home, 'mode-item')[3]._listeners.click();
+  assert.equal(app.subView, null, '点击模式项不应直接进入模式页');
+  assert.equal(app.prefs.mode, 4);
+  const home2 = makeNode('div');
+  PW.Views.Home.render(home2, app);
+  assert.equal(findAll(findAll(home2, 'sticky-cta')[0], 'btn--primary')[0].textContent, '进入');
+  findAll(findAll(home2, 'sticky-cta')[0], 'btn--primary')[0]._listeners.click();
+  assert.equal(app.subView, 'mode-detail');
+  assert.equal(app.subParams.mode, 4);
+
+  // 回到模式 1 页面
+  app.openSubView('mode-detail', { mode: 1 });
+  const page = makeNode('div');
+  PW.Views.ModeDetail.render(page, app);
+  assert.equal(findAll(page, 'record-row').length, 1, '模式 1 页面只显示模式 1 的记录');
+  assert.ok(findAll(page, 'record-row__sub')[0].textContent.indexOf('已学 5 /') === 0);
+  assert.equal(findAll(page, 'record-row__go').length, 1);
+  assert.equal(findAll(page, 'record-row__restart').length, 1);
+  assert.equal(findAll(page, 'lib-tab').length, app.state.libraries.length, '模式页不应显示顶部模式切换条');
+  assert.ok(findAll(page, 'hint')[0].textContent.indexOf('整轮完成后记录会保留') !== -1);
+
+  // 模式 4 是独立页面，只显示模式 4 的记录
+  app.openSubView('mode-detail', { mode: 4 });
+  const page4 = makeNode('div');
+  PW.Views.ModeDetail.render(page4, app);
+  assert.equal(findAll(page4, 'record-row').length, 1);
+  assert.ok(findAll(page4, 'record-row__sub')[0].textContent.indexOf('已学 2 /') === 0);
+
+  findAll(page4, 'record-row__del')[0]._listeners.click();
+  assert.equal(PW.StudyService.getResumableRecords(app.state).length, 1);
+  const empty = makeNode('div');
+  PW.Views.ModeDetail.render(empty, app);
+  assert.equal(findAll(empty, 'record-row').length, 0);
+});
+
+test('速记文章页「速记本组」按钮可正常启动自定义分组会话', () => {
+  const PW = globalThis.PW;
+  const app = PW.App;
+  app.state = PW.Storage.createState(PW.BuiltinLists.getBuiltinLibraries());
+  const lib = app.state.libraries[0];
+  app.prefs = { libId: lib.id, mode: 1 };
+  const g = PW.ArticleService.toEditableGroup(app.state, lib, '0');
+  assert.equal(g.custom, true);
+  assert.ok(g.words.length > 0);
+  assert.equal(app.state.customGroups[lib.id].length, 1);
+  const s = PW.StudyService.buildSession(app.state, lib.id, 1, { groupIndex: g.id });
+  assert.equal(s.queue.length, g.words.length);
+});
+
 test('旧版本地 1512 词数据刷新后自动合并为 5000 词（浏览器全局依赖完整）', () => {
   const PW = globalThis.PW;
   const fresh = PW.BuiltinLists.getBuiltinLibraries();
@@ -272,4 +353,30 @@ test('旧版本地 1512 词数据刷新后自动合并为 5000 词（浏览器�
   const builtins = globalThis.PW.App.state.libraries.filter((l) => l.builtin);
   assert.deepEqual(builtins.map((l) => l.words.length), [500, 700, 900, 1300, 1600]);
   assert.equal(builtins.reduce((n, l) => n + l.words.length, 0), 5000);
+});
+
+test('看图选词选项图片仅基底铺满，人物与词义物件保持原比例不裁切', () => {
+  const css = fs.readFileSync('src/styles/main.css', 'utf8');
+  assert.equal(/\.option-img img\s*\{/.test(css), false, '不应让所有嵌套 img 继承 100% 高度与 cover');
+  assert.match(css, /\.option-img \.word-picture__base[\s\S]*?object-fit:\s*cover/);
+  assert.match(css, /\.option-img \.word-picture__pose,\s*\.option-img \.word-picture__prop\s*\{\s*height:\s*auto;\s*object-fit:\s*contain/);
+  const PW = globalThis.PW;
+  const word = PW.BuiltinLists.getBuiltinLibraries()[0].words.find((w) => w.en === 'school');
+  assert.ok(word);
+  const pic = PW.Widgets.wordPicture(word, { style: 'minimal', compact: true });
+  assert.equal(pic.children.length, 4, '基底+投影+人物+物件共 4 层');
+  assert.equal(pic.children[3].className, 'word-picture__prop');
+  assert.ok((pic.children[3].attrs.style || '').includes('width:34%'), '词义物件宽度应按 34% 定位');
+});
+
+test('单列卡片网格锁定 minmax(0,1fr)，避免窄屏下 nowrap 文案撑破容器', () => {
+  const css = fs.readFileSync('src/styles/main.css', 'utf8');
+  const selectors = [
+    '.lib-list', '.mode-list', '.record-list', '.word-list',
+    '.settings-list', '.study-done__actions', '.preview-list'
+  ];
+  selectors.forEach(function (sel) {
+    assert.match(css, new RegExp(sel.replace('.', '\\.') + '\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0,\\s*1fr\\)'),
+      sel + ' 应锁定单列最小宽度为 0，防止横向溢出');
+  });
 });

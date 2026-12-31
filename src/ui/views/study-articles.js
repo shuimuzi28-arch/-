@@ -116,6 +116,8 @@
   function groupRow(app, lib, g) {
     const p = g.progress;
     const count = g.words.length;
+    const hasRecord = !!(app.state.studyRecords &&
+      app.state.studyRecords[PW.StudyService.recordKey(lib.id, app.prefs.mode, g.id)]);
     const actions = el('div', { class: 'group-actions' }, [
       p.done
         ? el('button', {
@@ -125,7 +127,7 @@
           }
         })
         : el('button', {
-          type: 'button', class: 'btn btn--ghost btn--sm', text: '速记本组',
+          type: 'button', class: 'btn btn--ghost btn--sm', text: hasRecord ? '▶ 继续速记' : '速记本组',
           onclick: function () {
             if (!count) { DOM.toast('请先为本组添加单词', 'error'); return; }
             app.startStudy(lib.id, app.prefs.mode, { groupIndex: g.id });
@@ -154,7 +156,10 @@
     return el('div', { class: 'group-row group-row--manage' + (p.done ? ' is-done' : '') }, [
       el('div', { class: 'group-row__main' }, [
         el('div', { class: 'group-row__title', text: g.label + ' · ' + g.range }),
-        el('div', { class: 'group-row__sub', text: '共 ' + count + ' 词 · 已完成 ' + p.modes.length + '/5 模式' }),
+        el('div', {
+          class: 'group-row__sub',
+          text: '共 ' + count + ' 词 · 速记已通过 ' + (p.passedCount || 0) + ' 词 · 已完成 ' + p.modes.length + '/5 模式'
+        }),
         modeDots(p)
       ]),
       actions

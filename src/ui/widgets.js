@@ -6,13 +6,55 @@
   const ImageService = PW.ImageService;
   const SemanticMap = PW.SemanticMap;
 
+  const pct = (v) => Math.round(v * 10000) / 100;
+
+  function propImage(word, sizePct, xPct, yPct) {
+    const fmt = (v) => Math.round(v * 100) / 100;
+    return el('img', {
+      class: 'word-picture__prop',
+      src: ImageService.emojiSrc(word.emoji),
+      alt: '',
+      'aria-hidden': 'true',
+      style: 'left:' + fmt(xPct) + '%;top:' + fmt(yPct) + '%;width:' + fmt(sizePct) + '%',
+      onerror: function () {
+        this.onerror = null;
+        this.src = 'assets/emoji/2728.png';
+      }
+    });
+  }
+
+  function wordThumb(word, opts) {
+    const o = opts || {};
+    const box = el('div', { class: 'word-thumb' + (o.className ? ' ' + o.className : '') });
+    box.appendChild(el('img', {
+      class: 'word-thumb__base',
+      src: word.customImage || ImageService.getImage(word, { style: o.style }),
+      alt: word.en
+    }));
+    if (!word.customImage) box.appendChild(propImage(word, o.propSize || 44, 50, 50));
+    return box;
+  }
+
+  function updateThumb(node, word, style) {
+    if (!node) return;
+    const base = node.children && node.children[0];
+    const prop = node.children && node.children[1];
+    if (base) base.src = word.customImage || ImageService.getImage(word, { style: style });
+    if (prop) {
+      if (word.customImage) prop.style.display = 'none';
+      else {
+        prop.style.display = '';
+        prop.src = ImageService.emojiSrc(word.emoji);
+      }
+    }
+  }
+
   function libCover(lib, style) {
     const box = el('div', { class: 'lib-card__thumb' });
     const words = (lib.words || []).slice(0, 4);
     for (let i = 0; i < 4; i += 1) {
       if (words[i]) {
-        const img = el('img', { src: ImageService.getImage(words[i], { style: style }), alt: words[i].en });
-        box.appendChild(img);
+        box.appendChild(wordThumb(words[i], { style: style, className: 'lib-card__tile' }));
       } else {
         box.appendChild(el('span', { text: ['📖', '✨', '💡', '🎯'][i] }));
       }
@@ -74,11 +116,7 @@
 
   function wordRow(word, opts) {
     const o = opts || {};
-    const img = el('img', {
-      class: 'word-row__img',
-      src: ImageService.getImage(word, { style: o.style }),
-      alt: word.en
-    });
+    const img = wordThumb(word, { style: o.style, className: 'word-row__img' });
     img.addEventListener('click', function () {
       if (o.onEditEmoji) o.onEditEmoji(word, img);
     });
@@ -222,8 +260,7 @@
     openEmojiPicker(word.emoji, function (emoji) {
       PW.LibraryService.updateWord(app.state, libId, word.id, { emoji: emoji, customImage: '' });
       app.save();
-      const url = ImageService.getImage(word, { style: app.state.settings.imageStyle });
-      if (imgNode) imgNode.src = url;
+      if (imgNode) updateThumb(imgNode, word, app.state.settings.imageStyle);
       else app.rerender();
       DOM.toast('已更新「' + word.en + '」的配图');
     });
@@ -256,30 +293,43 @@
     const style = o.style || (PW.Config && PW.Config.defaultSettings.imageStyle) || 'minimal';
     const pose = ImageService.getPose(word, o);
     if (!pose.enabled) {
-      return el('img', {
-        class: 'word-pic__single' + (o.compact ? ' word-pic__single--compact' : ''),
-        src: ImageService.getImage(word, { style: style }),
-        alt: word.en
+      return wordThumb(word, {
+        style: style,
+        className: 'word-pic__single' + (o.compact ? ' word-pic__single--compact' : '')
       });
     }
     const L = pose.layout;
     const box = el('div', { class: 'word-picture' + (o.compact ? ' word-picture--compact' : '') });
     box.appendChild(el('img', {
       class: 'word-picture__base',
-      src: ImageService.getImage(word, { style: style, compose: true }),
+      src: word.customImage || ImageService.getImage(word, { style: style, compose: true }),
       alt: word.en
     }));
+    if (L.propSize > 0 && !word.customImage) {
+      const tint = ImageService.glowTint(word.scene || 'abstract');
+      box.appendChild(el('div', {
+        class: 'word-picture__shadow',
+        'aria-hidden': 'true',
+        style: 'left:' + pct(L.propX) + '%;top:' + pct(L.propY + L.propSize * 0.52 + 0.04)
+          + '%;width:' + pct(L.propSize) + '%;background:' + tint[0]
+      }));
+    }
     box.appendChild(el('img', {
       class: 'word-picture__pose',
       src: pose.src,
       alt: '',
-      style: 'left:' + (L.px * 100) + '%;top:' + (L.py * 100) + '%;width:' + (L.pw * 100) + '%'
+      style: 'left:' + pct(L.px) + '%;top:' + pct(L.py) + '%;width:' + pct(L.pw) + '%'
     }));
+    if (L.propSize > 0 && !word.customImage) {
+      const prop = propImage(word, L.propSize * 100, L.propX * 100, L.propY * 100);
+      prop.style.filter = 'drop-shadow(0 5px 7px rgba(120,70,70,.16))';
+      box.appendChild(prop);
+    }
     return box;
   }
 
   PW.Widgets = {
-    libCover, libChips, openEmojiPicker, wordRow, wordPicture, emptyState, header, backButton,
+    libCover, libChips, openEmojiPicker, wordRow, wordPicture, wordThumb, updateThumb, emptyState, header, backButton,
     confirmDeleteWord, editWord, editEmoji, uploadImage
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

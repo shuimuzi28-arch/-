@@ -35,6 +35,21 @@
     family:   { a: '#FFF1ED', b: '#FFD6CC', glow: '#F9A995', deco: '#DE7D66', ink: '#94442F' }
   };
 
+  // G3「物件侧光晕 · 向右上渐入雾灰」：每场景低饱和主色 + 辅色
+  const GLOW_TINTS = {
+    weather: ['#FFD2C4', '#FFE4CD'], food: ['#FFD8C2', '#FFE9D6'], travel: ['#C9DDF2', '#DDEAF7'],
+    school: ['#CDDDF2', '#E0EBF8'], nature: ['#CFE8D6', '#E1F1E5'], animal: ['#FFDAC4', '#FBE4D2'],
+    city: ['#D2DAF2', '#E3E7F7'], tech: ['#C9E3F0', '#DEEFF7'], body: ['#FFD2DE', '#FBE1E8'],
+    emotion: ['#F6CDE4', '#F3DDEC'], sports: ['#CDEBD9', '#E0F2E8'], home: ['#FFDCC0', '#FBE7D5'],
+    work: ['#D5D9F2', '#E5E7F7'], fashion: ['#ECD0F2', '#F3E0F7'], health: ['#CFEADF', '#E1F2EB'],
+    abstract: ['#DED3F2', '#EBE4F7'], family: ['#FFD5CB', '#FCE3DA']
+  };
+  const GLOW_MIST = '#E7E4E6';
+
+  function glowTint(scene) {
+    return GLOW_TINTS[scene] || GLOW_TINTS.abstract;
+  }
+
   const cache = new Map();
   let currentCharacterStyle = 'soft';
 
@@ -131,13 +146,15 @@
     ctx.restore();
   }
 
-  function drawEmoji(ctx, emoji, x, y, fontSize) {
-    ctx.save();
-    ctx.font = fontSize + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(emoji, x, y);
-    ctx.restore();
+  // 本地彩色 emoji 图片：不依赖系统 emoji 字体，兼容 file://、WebView 与桌面预览
+  function emojiSrc(emoji) {
+    const text = String(emoji || '').trim();
+    if (!text) return 'assets/emoji/2728.png';
+    const cp = Array.from(text)
+      .filter((c) => c.codePointAt(0) !== 0xFE0F)
+      .map((c) => c.codePointAt(0).toString(16))
+      .join('-');
+    return 'assets/emoji/' + cp + '.png';
   }
 
   function render(word, options) {
@@ -154,38 +171,31 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
-    // 人物互动合成：Canvas 只绘制底色/白圆/物件，人物层由 DOM 叠加，兼容 file://
+    // 人物互动合成：G3 物件侧柔光渐变底，人物与物件由 DOM 叠加，兼容 file://
     const poseInfo = opts.compose ? getPose(word, opts) : null;
     if (poseInfo && poseInfo.enabled) {
       const L = poseInfo.layout;
-      ctx.fillStyle = palette.a;
+      const tint = glowTint(scene);
+      // 45° 渐变：左下词义辅色 → 词义主色 → 右上渐入雾灰
+      const lin = ctx.createLinearGradient(0, size, size, 0);
+      lin.addColorStop(0, tint[1]);
+      lin.addColorStop(0.36, tint[0]);
+      lin.addColorStop(1, GLOW_MIST);
+      ctx.fillStyle = lin;
       ctx.fillRect(0, 0, size, size);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, size * 0.36, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.lineWidth = Math.max(2, size * 0.005);
-      ctx.strokeStyle = palette.b;
-      ctx.stroke();
-      ctx.restore();
-
-      if (L.propSize > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.42;
-        drawSparkle(ctx, size * 0.17, size * 0.22, size * 0.016, palette.deco);
-        drawSparkle(ctx, size * 0.84, size * 0.28, size * 0.013, palette.deco);
-        drawSparkle(ctx, size * 0.80, size * 0.78, size * 0.011, palette.deco);
-        ctx.restore();
-        drawEmoji(ctx, word.emoji || '✨', size * L.propX, size * L.propY, size * L.propSize);
-      }
-
-      ctx.save();
-      roundRect(ctx, 2, 2, size - 4, size - 4, size * 0.06);
-      ctx.lineWidth = Math.max(2, size * 0.005);
-      ctx.strokeStyle = palette.b;
-      ctx.stroke();
-      ctx.restore();
+      // 光晕中心对准词义物件真实坐标，聚光感最强
+      const cx = size * L.propX;
+      const cy = size * L.propY;
+      const farthest = Math.max(
+        Math.hypot(cx, cy), Math.hypot(size - cx, cy),
+        Math.hypot(cx, size - cy), Math.hypot(size - cx, size - cy)
+      );
+      const rad = ctx.createRadialGradient(cx, cy, 0, cx, cy, farthest);
+      rad.addColorStop(0, tint[0]);
+      rad.addColorStop(0.26, tint[1]);
+      rad.addColorStop(0.56, 'rgba(231,228,230,0)');
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, size, size);
       return canvas.toDataURL('image/png');
     }
 
@@ -206,8 +216,7 @@
     ctx.stroke();
     ctx.restore();
 
-    // 主语义图像（emoji），画面不含任何文字
-    drawEmoji(ctx, word.emoji || '✨', size * 0.5, size * 0.5, size * 0.44);
+    // 主语义图像（emoji 图片）由 DOM 层叠加，画面不含任何文字
 
     // 极细外框
     ctx.save();
@@ -263,7 +272,7 @@
   }
 
   return {
-    PALETTES, getPalette, render, getImage, clearCache, compressFile,
+    PALETTES, getPalette, glowTint, GLOW_MIST, render, getImage, emojiSrc, clearCache, compressFile,
     setCharacterStyle, getCharacterStyle, getPose
   };
 });

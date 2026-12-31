@@ -157,6 +157,18 @@
             }
           }),
           el('button', {
+            type: 'button', class: 'btn btn--ghost btn--block', text: '🧹 清除学习进度记录',
+            onclick: function () {
+              DOM.confirmDialog('清除学习进度记录', '仅清除各词库/模式的断点续学位置，不影响词库、修改词库与累计统计。', '清除', false)
+                .then(function (ok) {
+                  if (!ok) return;
+                  app.state.studyRecords = {};
+                  app.save();
+                  DOM.toast('学习进度记录已清除');
+                });
+            }
+          }),
+          el('button', {
             type: 'button', class: 'btn btn--ghost btn--block', text: '🔄 恢复内置词库',
             onclick: function () {
               DOM.confirmDialog('恢复内置词库', '将补齐或重置 5 套内置词库，自定义词库与修改词库不受影响。', '恢复', false)

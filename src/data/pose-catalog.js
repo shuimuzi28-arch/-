@@ -56,9 +56,9 @@
     },
     act: {
       id: 'act', name: '演出式',
-      // 纯人物演出，宽 56% 居中，完整不裁脚
-      px: 0.22, py: 0.14, pw: 0.56,
-      propX: 0.50, propY: 0.22, propSize: 0
+      // 人物在左下演出，词义物件在右上，保持 34% 且零重叠、不裁脚
+      px: 0.08, py: 0.30, pw: 0.44,
+      propX: 0.76, propY: 0.24, propSize: 0.34
     },
     pure: {
       id: 'pure', name: '纯物件式',
@@ -168,7 +168,16 @@
       for (let i = 0; i < OVERRIDES.length; i += 1) {
         const rule = OVERRIDES[i];
         const keys = rule.k.split('|');
-        if (keys.some(function (k) { return k.trim() && text.indexOf(k.trim()) !== -1; })) {
+        // 中文按子串匹配；英文必须整词匹配，避免 ban 命中 banana、low 命中 slow 等误判
+        const hit = keys.some(function (k) {
+          const key = k.trim();
+          if (!key) return false;
+          if (/^[\x20-\x7e]+$/.test(key)) {
+            return new RegExp('\\b' + key + '\\b', 'i').test(en);
+          }
+          return zh.indexOf(key) !== -1;
+        });
+        if (hit) {
           picked = { pose: rule.pose, face: rule.face, height: rule.height, layout: rule.layout };
           break;
         }

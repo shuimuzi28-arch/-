@@ -68,7 +68,7 @@ def main():
     ap.add_argument('--sdk', default=os.path.join(default_root, 'sdk'))
     ap.add_argument('--jdk', default=os.environ.get('JAVA_HOME') or os.path.join(default_root, 'jdk', 'jdk-17.0.21.1+2'))
     ap.add_argument('--keystore', default=os.path.join(ANDROID, 'flashword.keystore'))
-    ap.add_argument('--out', default=os.path.join(PROJECT, 'FlashWord-v1.5.1.apk'))
+    ap.add_argument('--out', default=os.path.join(PROJECT, 'FlashWord-v1.7.0.apk'))
     args = ap.parse_args()
 
     sdk = os.path.abspath(args.sdk)

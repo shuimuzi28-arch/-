@@ -268,16 +268,100 @@
     return true;
   }
 
+  // 将速记模式的学习记录映射为分组「已通过词」覆盖，保证速记文章与速记模式记录一致
+  function syncFromStudyRecords(state) {
+    const unlockedGroups = [];
+    if (!state || !state.studyRecords || typeof state.studyRecords !== 'object') {
+      return { unlockedGroups: unlockedGroups };
+    }
+    const map = ensureMap(state, 'groupProgress');
+    const records = state.studyRecords;
+    const passedMap = new Map();
+    const groupCache = new Map();
+
+    function allowedSets(libId) {
+      const lid = String(libId);
+      if (groupCache.has(lid)) return groupCache.get(lid);
+      const sets = new Map();
+      const lib = getLibrary(state, libId);
+      getAllGroups(state, lib).forEach(function (g) {
+        sets.set(String(g.id), new Set(g.words.map(function (w) { return normalizeKey(w.en); })));
+      });
+      groupCache.set(lid, sets);
+      return sets;
+    }
+
+    function collect(libId, groupId, passedKeys) {
+      const allowed = allowedSets(libId).get(String(groupId));
+      if (!allowed || !allowed.size) return;
+      const key = progressKey(libId, groupId);
+      const set = passedMap.get(key) || new Set();
+      (passedKeys || []).forEach(function (raw) {
+        const k = normalizeKey(raw);
+        if (allowed.has(k)) set.add(k);
+      });
+      passedMap.set(key, set);
+    }
+
+    Object.keys(records).forEach(function (rk) {
+      const rec = records[rk];
+      if (!rec || !Array.isArray(rec.passedKeys) || !rec.passedKeys.length) return;
+      if (rec.groupIndex != null) {
+        collect(rec.libraryId, rec.groupIndex, rec.passedKeys);
+      } else {
+        allowedSets(rec.libraryId).forEach(function (_allowed, groupId) {
+          collect(rec.libraryId, groupId, rec.passedKeys);
+        });
+      }
+    });
+
+    // 仅保留当前仍在学习记录中的通过覆盖；记录删除/完成后覆盖自动清空
+    Object.keys(map).forEach(function (key) {
+      const entry = map[key];
+      if (entry && typeof entry === 'object' && 'passed' in entry && !passedMap.has(key)) {
+        delete entry.passed;
+      }
+    });
+    passedMap.forEach(function (set, key) {
+      const entry = map[key] || (map[key] = { modes: [], article: null, completedAt: 0 });
+      entry.passed = Array.from(set);
+    });
+
+    // 逐模式按「该模式记录自身通过的词」判断是否完成，避免跨模式串用通过记录
+    Object.keys(records).forEach(function (rk) {
+      const rec = records[rk];
+      if (!rec || !Array.isArray(rec.passedKeys) || ALL_MODES.indexOf(Number(rec.mode)) === -1) return;
+      const ownPassed = new Set(rec.passedKeys.map(normalizeKey));
+      const lib = getLibrary(state, rec.libraryId);
+      const groups = rec.groupIndex != null
+        ? [findGroup(state, lib, rec.groupIndex)].filter(Boolean)
+        : getAllGroups(state, lib);
+      groups.forEach(function (g) {
+        if (!g || !g.words.length) return;
+        const allPassed = g.words.every(function (w) { return ownPassed.has(normalizeKey(w.en)); });
+        if (!allPassed) return;
+        const res = markModeComplete(state, rec.libraryId, g.id, Number(rec.mode));
+        if (res.unlocked && unlockedGroups.indexOf(String(g.id)) === -1) {
+          unlockedGroups.push(String(g.id));
+        }
+      });
+    });
+    return { unlockedGroups: unlockedGroups };
+  }
+
   function getProgress(state, libId, groupIndex) {
     const map = (state && state.groupProgress) || {};
     const entry = map[progressKey(libId, groupIndex)];
-    if (!entry) return { modes: [], done: false, article: null, completedAt: 0 };
+    if (!entry) return { modes: [], done: false, article: null, completedAt: 0, passed: [], passedCount: 0 };
     const modes = Array.isArray(entry.modes) ? entry.modes.slice() : [];
+    const passed = Array.isArray(entry.passed) ? entry.passed.slice() : [];
     return {
       modes: modes,
       done: ALL_MODES.every(function (m) { return modes.indexOf(m) !== -1; }),
       article: entry.article || null,
-      completedAt: entry.completedAt || 0
+      completedAt: entry.completedAt || 0,
+      passed: passed,
+      passedCount: passed.length
     };
   }
 
@@ -473,13 +557,6 @@
     };
   }
 
-  function ensureMap(state) {
-    if (!state.groupProgress || typeof state.groupProgress !== 'object') {
-      state.groupProgress = {};
-    }
-    return state.groupProgress;
-  }
-
   function getLibrary(state, libId) {
     return (state.libraries || []).find(function (l) { return l.id === libId; }) || null;
   }
@@ -487,7 +564,7 @@
   function markModeComplete(state, libId, groupIndex, mode) {
     const m = Number(mode);
     if (ALL_MODES.indexOf(m) === -1) return { unlocked: false, article: null };
-    const map = ensureMap(state);
+    const map = ensureMap(state, 'groupProgress');
     const key = progressKey(libId, groupIndex);
     const entry = map[key] || { modes: [], article: null, completedAt: 0 };
     const hadArticle = !!entry.article;
@@ -512,11 +589,19 @@
   function markFromSession(state, session) {
     if (!session || !session.libraryId) return { unlockedGroups: [] };
     const covered = new Set();
-    (session.coveredKeys || []).forEach(function (k) { covered.add(String(k)); });
+    // 3 秒门禁：仅统计通过的词，超时/失败词不计入分组完成
+    const keys = Array.isArray(session.passedKeys) ? session.passedKeys : (session.coveredKeys || []);
+    keys.forEach(function (k) { covered.add(String(k)); });
     const lib = getLibrary(state, session.libraryId);
     const unlockedGroups = [];
 
     if (session.groupIndex != null) {
+      // 3 秒门禁：分组内所有词均通过后，该模式才算完成
+      const group = findGroup(state, lib, session.groupIndex);
+      const allPassed = group && group.words.length > 0 && group.words.every(function (w) {
+        return covered.has(Id.normalizeWord(w.en));
+      });
+      if (!allPassed) return { unlockedGroups: unlockedGroups };
       const res = markModeComplete(state, session.libraryId, session.groupIndex, session.mode);
       if (res.unlocked) unlockedGroups.push(session.groupIndex);
       return { unlockedGroups: unlockedGroups };
@@ -618,6 +703,7 @@
     removeWordsFromGroup: removeWordsFromGroup,
     toEditableGroup: toEditableGroup,
     getProgress: getProgress,
+    syncFromStudyRecords: syncFromStudyRecords,
     getBuiltinArticle: getBuiltinArticle,
     getArticle: getArticle,
     getExtra: getExtra,

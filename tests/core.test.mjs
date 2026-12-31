@@ -162,6 +162,89 @@ test('答题结果会写入修改词库与统计', () => {
   assert.equal(state.mistakes.length, 0);
 });
 
+test('3 秒超时门禁：五种模式超时均进修改词库，通过后才移除', () => {
+  const state = makeState();
+  assert.equal(Config.defaultSettings.countdown, 3);
+  assert.equal(Config.defaultSettings.removeOnCorrect, true);
+  const libId = state.libraries[0].id;
+  for (let mode = 1; mode <= 5; mode += 1) {
+    const s = StudyService.buildSession(state, libId, mode, { shuffle: false });
+    const item = s.queue[0];
+    StudyService.recordResult(state, s, item, 'timeout');
+    assert.equal(state.mistakes.length, 1, '模式 ' + mode + ' 超时未收录');
+    assert.equal(state.mistakes[0].en, item.word.en);
+    assert.equal(state.mistakes[0].lastReason, 'timeout');
+    const retry = StudyService.buildSession(state, Config.mistakeLibraryId, mode, { shuffle: false });
+    // 再次超时：仍在错词库，累计错次
+    StudyService.recordResult(state, retry, retry.queue[0], 'timeout');
+    assert.equal(state.mistakes.length, 1, '模式 ' + mode + ' 超时后仍应留在错词库');
+    assert.equal(state.mistakes[0].wrongCount, 2);
+    // 通过：移出错词库
+    StudyService.recordResult(state, retry, retry.queue[0], 'correct');
+    assert.equal(state.mistakes.length, 0, '模式 ' + mode + ' 通过后未移出错词库');
+  }
+});
+
+test('学习记录自动保存与断点续学：恢复词序、位置、统计与已通过词', () => {
+  const state = makeState();
+  const libId = state.libraries[0].id;
+  const session = StudyService.buildSession(state, libId, 4, { shuffle: false });
+  session.index = 3;
+  session.stats.correct = 2;
+  session.stats.wrong = 1;
+  session.passedKeys = [Id.normalizeWord(session.queue[0].word.en)];
+  session.coveredKeys = session.queue.slice(0, 4).map((i) => Id.normalizeWord(i.word.en));
+  StudyService.saveProgress(state, session);
+  const key = StudyService.recordKey(libId, 4, null);
+  assert.equal(StudyService.getResumableRecords(state).length, 1);
+
+  const restored = StudyService.restoreSession(state, key);
+  assert.ok(restored.resumed);
+  assert.equal(restored.index, 3);
+  assert.equal(restored.queue.length, session.queue.length);
+  assert.deepEqual(restored.queue.map((i) => i.word.en), session.queue.map((i) => i.word.en));
+  assert.equal(restored.stats.correct, 2);
+  assert.equal(restored.stats.wrong, 1);
+  assert.deepEqual(restored.passedKeys, session.passedKeys);
+  assert.equal(restored.queue[0].options.length, Config.quizOptionCount);
+
+  // 词库删词后恢复仍保持位置对齐，不漏词不错位
+  const dropped = session.queue[0].word.en;
+  state.libraries[0].words = state.libraries[0].words.filter((w) => w.en !== dropped);
+  const afterDelete = StudyService.restoreSession(state, key);
+  assert.equal(afterDelete.index, 2);
+  assert.equal(afterDelete.queue.length, session.queue.length - 1);
+
+  StudyService.clearProgress(state, key);
+  assert.equal(StudyService.getResumableRecords(state).length, 0);
+  assert.equal(StudyService.restoreSession(state, key), null);
+});
+
+test('学习记录随 localStorage 持久化，重新加载后仍可续学', () => {
+  const prev = globalThis.localStorage;
+  const store = {};
+  globalThis.localStorage = {
+    getItem(k) { return store[k] || null; },
+    setItem(k, v) { store[k] = v; },
+    removeItem(k) { delete store[k]; }
+  };
+  try {
+    const state = makeState();
+    const libId = state.libraries[0].id;
+    const session = StudyService.buildSession(state, libId, 1, { shuffle: false });
+    session.index = 2;
+    StudyService.saveProgress(state, session);
+    Storage.save(state);
+    const loaded = Storage.load();
+    const key = StudyService.recordKey(libId, 1, null);
+    assert.equal(loaded.studyRecords[key].index, 2);
+    assert.equal(StudyService.getResumableRecords(loaded).length, 1);
+    assert.equal(StudyService.restoreSession(loaded, key).index, 2);
+  } finally {
+    globalThis.localStorage = prev;
+  }
+});
+
 test('54 组姿势素材齐全且与全量内置词映射一致', () => {
   assert.equal(PoseCatalog.COMBOS.length, 54);
   assert.equal(new Set(PoseCatalog.COMBOS).size, 54);
@@ -214,11 +297,26 @@ test('四套构图模板中人物与词义物件零重叠且不裁脚', () => {
     assert.equal(ox * oy, 0, '构图 ' + id + ' 人物遮挡了词义物件');
     assert.ok(person.y1 <= 1.0001, '构图 ' + id + ' 人物底部被裁切');
   }
-  // 回归：pencil / plane / book 均保留可见词义物件
-  for (const [en, zh, scene] of [['pencil', '铅笔', 'school'], ['plane', '飞机', 'travel'], ['book', '书', 'school']]) {
-    const p = PoseCatalog.selectPose(Object.assign({ en, zh }, SemanticMap.mapWord(en, zh)));
-    assert.ok(p.layoutCfg.propSize >= 0.34, en + ' 的词义物件不可被遮挡或省略');
+  // 回归：全部内置词均保留可见词义物件，且人物与物件零重叠
+  for (const lib of BuiltinLists.getBuiltinLibraries()) {
+    for (const w of lib.words) {
+      const p = PoseCatalog.selectPose(Object.assign({ en: w.en, zh: w.zh }, SemanticMap.mapWord(w.en, w.zh)));
+      assert.ok(p.layoutCfg.propSize >= 0.34, w.en + ' 的词义物件不可被遮挡或省略');
+      const L = p.layoutCfg;
+      if (L.pw > 0) {
+        const person = { x0: L.px, y0: L.py, x1: L.px + L.pw, y1: L.py + L.pw * ratio };
+        const half = L.propSize / 2;
+        const prop = { x0: L.propX - half, y0: L.propY - half, x1: L.propX + half, y1: L.propY + half };
+        const ox = Math.max(0, Math.min(person.x1, prop.x1) - Math.max(person.x0, prop.x0));
+        const oy = Math.max(0, Math.min(person.y1, prop.y1) - Math.max(person.y0, prop.y0));
+        assert.equal(ox * oy, 0, w.en + ' 的词义物件被人物遮挡');
+      }
+    }
   }
+  // 回归：banana 不应被英文 ban 子串误判为「生气/演出式」而省略物件
+  const banana = PoseCatalog.selectPose(Object.assign({ en: 'banana', zh: '香蕉' }, SemanticMap.mapWord('banana', '香蕉')));
+  assert.equal(banana.layout, 'guide');
+  assert.equal(banana.layoutCfg.propSize, 0.34);
 });
 
 test('六套主题 ABEHJK 配置完整且默认墨白极简', () => {
@@ -303,7 +401,7 @@ test('分组速记会话仅含该组词，完成会话可解锁文章', () => {
 
   for (const mode of [1, 2, 3, 4, 5]) {
     const s = StudyService.buildSession(state, lib.id, mode, { groupIndex: 1, shuffle: false });
-    s.coveredKeys = group.words.map((w) => Id.normalizeWord(w.en));
+    s.passedKeys = group.words.map((w) => Id.normalizeWord(w.en));
     const res = ArticleService.markFromSession(state, s);
     assert.equal(res.unlockedGroups.length, mode === 5 ? 1 : 0);
   }
@@ -465,6 +563,22 @@ test('旧版本地词库自动升级合并至 5000 词，保留用户编辑与�
   }
 });
 
+test('旧版误写入 groupProgress 的自定义分组自动迁移回 customGroups', () => {
+  const state = makeState();
+  const lib = state.libraries[0];
+  state.groupProgress[lib.id] = [1, {
+    id: '0', name: '第 1 组 · 由自动组编辑',
+    wordKeys: ['apple', 'banana'], fromStart: 1
+  }];
+  const fixed = Storage.normalize(state);
+  assert.equal(fixed.customGroups[lib.id].length, 1);
+  assert.equal(fixed.customGroups[lib.id][0].id, '0');
+  assert.deepEqual(fixed.deletedAutoGroups[lib.id], [1]);
+  assert.equal(fixed.groupProgress[lib.id], undefined);
+  const session = StudyService.buildSession(fixed, lib.id, 1, { groupIndex: '0', shuffle: false });
+  assert.equal(session.queue.length, 2);
+});
+
 test('内置 5000 词配图与语义映射一致，且常见具体词不使用默认兜底', () => {
   const fresh = BuiltinLists.getBuiltinLibraries();
   const all = fresh.flatMap((lib) => lib.words);
@@ -483,5 +597,125 @@ test('内置 5000 词配图与语义映射一致，且常见具体词不使用�
     assert.equal(w.emoji, target[en], en + ' 的配图应贴合词义');
   });
   const matched = all.filter((w) => SemanticMap.mapWord(w.en, w.zh).matched).length;
-  assert.ok(matched / all.length > 0.55, '语义命中率应超过 55%');
+  assert.equal(matched, all.length, '5000 内置词语义映射应 100% 命中，无中性兜底');
 });
+
+test('速记模式词序与速记文章 100 词分组边界一致，组内随机不跨组', () => {
+  const words = [];
+  for (let i = 0; i < 250; i += 1) words.push({ en: 'w' + i, zh: '词' + i, emoji: '✨' });
+  const shuffled = StudyService.shuffleWithinGroups(words, 100);
+  assert.equal(shuffled.length, words.length);
+  for (let i = 0; i < 3; i += 1) {
+    const slice = shuffled.slice(i * 100, i * 100 + 100).map((w) => w.en).sort();
+    const expected = words.slice(i * 100, i * 100 + 100).map((w) => w.en).sort();
+    assert.deepEqual(slice, expected, '第 ' + (i + 1) + ' 组不应混入其他组的词');
+  }
+});
+
+test('速记文章分组进度与速记模式学习记录保持同步，且分组续学不混入词库其他词', () => {
+  const state = makeState();
+  const lib = state.libraries[0];
+  const group = ArticleService.getAllGroups(state, lib)[0];
+  const session = StudyService.buildSession(state, lib.id, 4, { groupIndex: group.id, shuffle: false });
+  const passed = session.queue.slice(0, 2).map((i) => Id.normalizeWord(i.word.en));
+  session.index = 2;
+  session.passedKeys = passed;
+  StudyService.saveProgress(state, session);
+
+  const key = StudyService.recordKey(lib.id, 4, group.id);
+  const p = ArticleService.getProgress(state, lib.id, group.id);
+  assert.equal(p.passedCount, 2, '速记文章应显示与速记模式一致的已通过词数');
+  assert.equal(p.modes.length, 0, '未通过全组词前不应标记该模式完成');
+
+  const restored = StudyService.restoreSession(state, key);
+  assert.ok(restored, '分组学习记录应可续学');
+  assert.equal(restored.queue.length, group.words.length, '分组续学词数应等于该分组词数');
+  assert.deepEqual(restored.queue.map((i) => i.word.en), group.words.map((w) => w.en));
+  assert.ok(restored.queue.every((i) => i.options && i.options.length === Config.quizOptionCount));
+
+  StudyService.clearProgress(state, key);
+  assert.equal(ArticleService.getProgress(state, lib.id, group.id).passedCount, 0,
+    '删除学习记录后速记文章已通过词数应同步清空');
+});
+
+test('5 种速记模式均与速记文章分组进度逐模式同步，全部通过后解锁文章', () => {
+  const state = makeState();
+  const lib = state.libraries[0];
+  const group = ArticleService.getAllGroups(state, lib)[0];
+  const passedAll = group.words.map((w) => Id.normalizeWord(w.en));
+
+  for (const mode of Config.modes) {
+    const session = StudyService.buildSession(state, lib.id, mode.id, { groupIndex: group.id, shuffle: false });
+    assert.equal(session.queue.length, group.words.length, '模式 ' + mode.id + ' 词表应等于分组词表');
+    if (mode.quiz) {
+      session.queue.forEach((item) => {
+        assert.equal(item.options.length, Config.quizOptionCount, '模式 ' + mode.id + ' 应生成 4 个选项');
+        const correct = item.options.find((o) => o.correct);
+        assert.ok(correct, '模式 ' + mode.id + ' 应有正确选项');
+      });
+    }
+    session.passedKeys = passedAll.slice();
+    session.index = session.queue.length - 1;
+    const rec = StudyService.saveProgress(state, session);
+    assert.ok(rec && rec.passedKeys.length === passedAll.length, '模式 ' + mode.id + ' 学习记录应保存全部通过词');
+
+    const p = ArticleService.getProgress(state, lib.id, group.id);
+    assert.ok(p.modes.indexOf(mode.id) !== -1, '模式 ' + mode.id + ' 应即时同步到速记文章分组进度');
+    assert.equal(p.passedCount, passedAll.length, '模式 ' + mode.id + ' 已通过词数应同步');
+    StudyService.clearProgress(state, keyOf(lib.id, mode.id, group.id));
+  }
+
+  const final = ArticleService.getProgress(state, lib.id, group.id);
+  assert.equal(final.modes.length, 5, '5 种模式应全部同步完成');
+  assert.equal(final.done, true);
+  assert.ok(final.article && final.article.words.length > 0, '5 种模式完成后应解锁分组文章');
+});
+
+test('不同模式的通过记录互不串用，单模式全通过只同步该模式', () => {
+  const state = makeState();
+  const lib = state.libraries[0];
+  const group = ArticleService.getAllGroups(state, lib)[0];
+  const all = group.words.map((w) => Id.normalizeWord(w.en));
+
+  const s1 = StudyService.buildSession(state, lib.id, 1, { groupIndex: group.id, shuffle: false });
+  s1.passedKeys = all.slice();
+  s1.index = s1.queue.length - 1;
+  StudyService.saveProgress(state, s1);
+
+  const s2 = StudyService.buildSession(state, lib.id, 4, { groupIndex: group.id, shuffle: false });
+  s2.passedKeys = [all[0]];
+  s2.index = 1;
+  StudyService.saveProgress(state, s2);
+
+  const p = ArticleService.getProgress(state, lib.id, group.id);
+  assert.deepEqual(p.modes, [1], '仅模式 1 应同步完成，模式 4 不应借用模式 1 的通过记录');
+  assert.equal(p.done, false);
+  assert.equal(p.article, null);
+});
+
+test('整轮完成后学习记录保留，模式页可查看成绩与重来，再次打开从头开始', () => {
+  const state = makeState();
+  const lib = state.libraries[0];
+  const session = StudyService.buildSession(state, lib.id, 2, { shuffle: false });
+  session.index = session.queue.length;
+  session.stats.correct = session.queue.length - 1;
+  session.stats.wrong = 1;
+  session.passedKeys = session.queue.slice(0, -1).map((i) => Id.normalizeWord(i.word.en));
+  const rec = StudyService.saveProgress(state, session);
+  assert.equal(rec.completed, true);
+  assert.equal(rec.index, session.queue.length);
+
+  const key = StudyService.recordKey(lib.id, 2, null);
+  const records = StudyService.getResumableRecords(state);
+  assert.equal(records.length, 1, '整轮完成的记录不应被清除');
+  assert.equal(records[0].completed, true);
+  assert.equal(records[0].stats.correct, session.queue.length - 1);
+  assert.equal(StudyService.restoreSession(state, key).index, 0, '已完成记录再次打开应从头开始新的一轮');
+
+  const studySrc = fs.readFileSync('src/ui/views/study.js', 'utf8');
+  assert.equal(/clearProgress\s*\(/.test(studySrc), false, '完成页不应清除学习记录');
+});
+
+function keyOf(libId, mode, groupIndex) {
+  return StudyService.recordKey(libId, mode, groupIndex);
+}

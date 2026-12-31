@@ -26,6 +26,7 @@
         return JSON.parse(JSON.stringify(lib));
       }),
       mistakes: [],
+      studyRecords: {},
       groupProgress: {},
       groupExtra: {},
       customGroups: {},
@@ -58,10 +59,31 @@
     state.settings = Object.assign({}, Config.defaultSettings, state.settings || {});
     state.libraries = Array.isArray(state.libraries) ? state.libraries : [];
     state.mistakes = Array.isArray(state.mistakes) ? state.mistakes : [];
+    state.studyRecords = (state.studyRecords && typeof state.studyRecords === 'object' && !Array.isArray(state.studyRecords))
+      ? state.studyRecords : {};
     state.groupProgress = (state.groupProgress && typeof state.groupProgress === 'object') ? state.groupProgress : {};
     state.groupExtra = (state.groupExtra && typeof state.groupExtra === 'object') ? state.groupExtra : {};
     state.customGroups = (state.customGroups && typeof state.customGroups === 'object') ? state.customGroups : {};
     state.deletedAutoGroups = (state.deletedAutoGroups && typeof state.deletedAutoGroups === 'object') ? state.deletedAutoGroups : {};
+    // 修复旧版 ensureMap 重名导致自定义分组/删除标记误写入 groupProgress 的数据
+    if (state.groupProgress && typeof state.groupProgress === 'object') {
+      Object.keys(state.groupProgress).forEach(function (libId) {
+        const val = state.groupProgress[libId];
+        if (!Array.isArray(val)) return;
+        const customs = Array.isArray(state.customGroups[libId]) ? state.customGroups[libId].slice() : [];
+        const deleted = Array.isArray(state.deletedAutoGroups[libId]) ? state.deletedAutoGroups[libId].slice() : [];
+        val.forEach(function (item) {
+          if (typeof item === 'number' || typeof item === 'string') {
+            if (deleted.indexOf(item) === -1) deleted.push(item);
+          } else if (item && typeof item === 'object' && Array.isArray(item.wordKeys)) {
+            if (!customs.some(function (c) { return String(c.id) === String(item.id); })) customs.push(item);
+          }
+        });
+        if (customs.length) state.customGroups[libId] = customs;
+        if (deleted.length) state.deletedAutoGroups[libId] = deleted;
+        delete state.groupProgress[libId];
+      });
+    }
     state.stats = Object.assign({ studied: 0, correct: 0, wrong: 0, sessions: 0 }, state.stats || {});
     return state;
   }

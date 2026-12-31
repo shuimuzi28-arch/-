@@ -17,7 +17,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     countdown: 3,
     shuffle: true,
-    removeOnCorrect: false,
+    removeOnCorrect: true,
     imageStyle: 'minimal',
     characterStyle: 'soft',
     theme: 'ink',
@@ -124,8 +124,8 @@
   return {
     appName: '闪记词',
     subtitle: '一图一词 · 3 秒速记',
-    version: '1.5.1',
-    builtinVocabVersion: 3,
+    version: '1.7.0',
+    builtinVocabVersion: 4,
     storageKey: 'flashword.v1',
     groupSize: 100,
     characters: CHARACTERS,

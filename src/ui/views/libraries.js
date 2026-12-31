@@ -219,14 +219,15 @@
         previewHost.innerHTML = '';
         const rows = el('div', { class: 'preview-list' });
         parsed.slice(0, 30).forEach(function (w) {
-          const img = el('img', { src: ImageService.getImage(w, { style: app.state.settings.imageStyle }), alt: w.en, title: '点击更换图像' });
+          const img = W.wordThumb(w, { style: app.state.settings.imageStyle, className: 'preview-thumb' });
+          img.title = '点击更换图像';
           img.addEventListener('click', function () {
             W.openEmojiPicker(w.emoji, function (emoji) {
               w.emoji = emoji;
               const mapped = PW.SemanticMap.mapWord(w.en, w.zh, emoji);
               w.scene = mapped.scene;
               w.customImage = '';
-              img.src = ImageService.getImage(w, { style: app.state.settings.imageStyle });
+              W.updateThumb(img, w, app.state.settings.imageStyle);
             });
           });
           rows.appendChild(el('div', { class: 'preview-row' }, [

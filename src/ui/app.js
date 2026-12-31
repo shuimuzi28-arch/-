@@ -69,6 +69,7 @@
       import: PW.Views.Libraries,
       'lib-detail': PW.Views.Libraries,
       'study-articles': PW.Views.StudyArticles,
+      'mode-detail': PW.Views.ModeDetail,
       articles: PW.Views.Articles,
       'article-detail': PW.Views.Articles
     };
@@ -109,19 +110,30 @@
     if (app.studyCleanup || DOM.$('#study-host')) app.exitStudy();
     const options = opts || {};
 
-    let session;
-    try {
-      session = StudyService.buildSession(app.state, libId, mode, {
-        countdown: app.state.settings.countdown,
-        shuffle: app.state.settings.shuffle,
-        groupIndex: options.groupIndex
-      });
-    } catch (err) {
-      DOM.toast(err.message || '无法开始速记', 'error');
-      return;
+    let session = null;
+    if (options.resumeKey) {
+      session = StudyService.restoreSession(app.state, options.resumeKey);
+    } else if (options.restart !== true && options.resume !== false) {
+      // 默认断点续学：该词库+模式+分组若已有未完成进度，直接接着学
+      const key = StudyService.recordKey(libId, mode, options.groupIndex);
+      session = StudyService.restoreSession(app.state, key);
     }
-    app.prefs.libId = libId;
-    app.prefs.mode = Number(mode);
+    if (!session) {
+      try {
+        session = StudyService.buildSession(app.state, libId, mode, {
+          countdown: app.state.settings.countdown,
+          shuffle: app.state.settings.shuffle,
+          groupIndex: options.groupIndex
+        });
+      } catch (err) {
+        DOM.toast(err.message || '无法开始速记', 'error');
+        return;
+      }
+    } else {
+      StudyService.saveProgress(app.state, session);
+    }
+    app.prefs.libId = session.libraryId;
+    app.prefs.mode = session.mode;
     save();
 
     app.studyActive = true;
@@ -133,6 +145,11 @@
   };
 
   app.exitStudy = function () {
+    const session = app.studySession;
+    if (session && !session.completed && StudyService.saveProgress) {
+      StudyService.saveProgress(app.state, session);
+      save();
+    }
     const cleanup = app.studyCleanup;
     app.studyCleanup = null;
     app.studyActive = false;
@@ -165,6 +182,20 @@
     };
     if (app.state.settings.lastLibId !== app.prefs.libId || !app.state.settings.lastMode) save();
     renderCurrentView();
+
+    // 关闭页面 / 切后台前落盘当前进度，避免直接关闭导致丢记录
+    function flushProgress() {
+      if (app.studyActive && app.studySession && !app.studySession.completed && StudyService.saveProgress) {
+        try {
+          StudyService.saveProgress(app.state, app.studySession);
+          Storage.save(app.state);
+        } catch (err) { /* 页面卸载时存储可能不可用 */ }
+      }
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pagehide', flushProgress);
+      window.addEventListener('beforeunload', flushProgress);
+    }
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('./sw.js').catch(function () { /* 离线缓存非必需 */ });
