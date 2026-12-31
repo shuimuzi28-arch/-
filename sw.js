@@ -1,9 +1,12 @@
-const CACHE = 'flashword-v9';
+const CACHE = 'flashword-v10';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icon.svg',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+  './assets/icon-maskable-512.png',
   './assets/character/corner-480.png',
   './assets/character/preview.png',
   './src/styles/main.css',
