@@ -2,7 +2,7 @@
 
 纯本地、免登录的手机端英语速记 PWA。所有词库、图片、学习进度与文章均保存在浏览器 `localStorage`，无后端、无网络依赖；直接打开 `index.html` 即可使用，也可添加到手机主屏幕像 App 一样离线运行。
 
-当前版本：**v1.5.0**（离线缓存 `flashword-v10`；已补齐 192/512 PNG 与 maskable 图标，可安装为手机 PWA）
+当前版本：**v1.5.0**（离线缓存 `flashword-v10`；支持手机 PWA 安装与 Android APK 安装包）
 
 ---
 
@@ -53,7 +53,7 @@
 
 ### 缓存联动与兜底
 
-- `sw.js` 使用 cache-first 策略，缓存名随脚本变更升级（`flashword-v9`），激活时清理旧缓存并 `clients.claim()`，确保旧版 `storage.js` 不会被离线缓存继续命中。
+- `sw.js` 使用 cache-first 策略，缓存名随脚本变更升级（`flashword-v10`），激活时清理旧缓存并 `clients.claim()`，确保旧版 `storage.js` 不会被离线缓存继续命中。
 - 若需要无条件重置内置词库，可在「设置 → 恢复内置词库」操作：直接以最新 5000 词替换 5 套内置库，自定义词库与修改词库不受影响。
 
 ### 回归测试
@@ -68,7 +68,7 @@
 ```
 index.html                   # PWA 入口（按顺序加载全部脚本）
 manifest.webmanifest         # PWA 清单
-sw.js                        # 离线缓存（cache-first，版本 flashword-v9）
+sw.js                        # 离线缓存（cache-first，版本 flashword-v10）
 src/
   config.js                  # 全局配置、主题、人物形象、builtinVocabVersion
   data/
@@ -83,6 +83,11 @@ src/
     study-service.js         # 速记会话、5 模式队列
   ui/                        # 视图与组件（home / libraries / study-articles / articles / settings 等）
   utils/storage.js           # 本地状态持久化与内置词库升级合并
+android/
+  AndroidManifest.xml        # APK 清单（包名 com.flashword.app，minSdk 24 / targetSdk 34）
+  java/com/flashword/app/MainActivity.java  # WebView 壳 + 127.0.0.1 本地静态资源服务
+  res/                       # 应用名称、主题与启动图标
+  build-apk.py               # 从项目根目录同步静态站点并编译签名 APK
 tests/
   core.test.mjs              # 核心逻辑单测
   browser-smoke.test.mjs     # file:// 脚本加载与 DOM 冒烟测试
@@ -101,6 +106,27 @@ python -m http.server 8080
 # 运行全部测试（Node.js 18+）
 node --test tests/*.test.mjs
 ```
+
+## Android APK 打包
+
+`android/` 是一个原生 WebView 壳工程，把整个静态站点（含 5000 词词库与 54 张 WebP 姿势图）内嵌进 APK 的 `assets/public/`。启动时在应用内开启 `127.0.0.1:18443` 本地静态服务供 WebView 加载，因此：
+
+- 完全离线，不依赖任何在线链接或分享码；
+- `localStorage` 的 origin 稳定（固定端口），学习进度不会因为重启丢失；
+- Service Worker、Canvas 词义图、人物层图片均按正常 HTTP 语义工作；
+- 仅申请 `INTERNET` 权限，且只用于本机回环地址，不上传任何数据。
+
+构建依赖 JDK 17、Android SDK `platforms;android-34` 与 `build-tools;34.0.0`（无需 Android Studio / Gradle）：
+
+```bash
+python android/build-apk.py \
+  --sdk <Android SDK 目录> \
+  --jdk <JDK 17 目录> \
+  --keystore <签名 keystore 路径> \
+  --out FlashWord-v1.5.0.apk
+```
+
+签名 keystore 保存在本地 `android/flashword.keystore`（已加入 `.gitignore`，不会上传至仓库），**请妥善备份**：后续版本必须使用同一 keystore 签名，才能覆盖安装升级而不丢学习数据。APK 使用 v2/v3 签名方案，`minSdkVersion 24`（Android 7.0+）。
 
 ## 版本记录
 
