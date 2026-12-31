@@ -16,6 +16,7 @@
   const Id = deps.Id || (typeof require === 'function' ? require('../utils/id.js') : null);
   const LibraryService = deps.LibraryService || (typeof require === 'function' ? require('./library-service.js') : null);
   const MistakeService = deps.MistakeService || (typeof require === 'function' ? require('./mistake-service.js') : null);
+  const ArticleService = deps.ArticleService || (typeof require === 'function' ? require('./article-service.js') : null);
 
   function shuffle(arr) {
     const copy = arr.slice();
@@ -74,6 +75,14 @@
     if (!modeObj) throw new Error('无效的速记模式');
     let words = dedupeWords(lib.words);
     if (!words.length) throw new Error('该词库暂无单词，请先导入或选择其他词库');
+    let groupIndex = null;
+    if (opts.groupIndex != null) {
+      const groups = ArticleService ? ArticleService.getAllGroups(state, lib) : [];
+      const group = groups.find(function (g) { return String(g.id) === String(opts.groupIndex); });
+      if (!group || !group.words.length) throw new Error('该分组不存在或暂无单词');
+      words = group.words;
+      groupIndex = /^\d+$/.test(String(group.id)) ? Number(group.id) : group.id;
+    }
     if (opts.shuffle !== false) words = shuffle(words);
 
     const localPool = dedupeWords(lib.words);
@@ -90,6 +99,8 @@
     return {
       libraryId: libraryId,
       libraryName: lib.name,
+      groupIndex: groupIndex,
+      coveredKeys: [],
       mode: modeObj.id,
       modeObj: modeObj,
       isMistakeBook: libraryId === Config.mistakeLibraryId,

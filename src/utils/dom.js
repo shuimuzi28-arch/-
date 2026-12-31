@@ -68,7 +68,9 @@
 
   function closeSheet() {
     const host = $('#sheet-host');
-    if (host) host.innerHTML = '';
+    if (!host) return;
+    host.innerHTML = '';
+    host.classList.remove('is-open');
   }
 
   function openSheet(contentNode, options) {
@@ -87,37 +89,46 @@
     backdrop.addEventListener('click', closeSheet);
     host.appendChild(backdrop);
     host.appendChild(panel);
-    requestAnimationFrame(function () { host.classList.add('is-open'); });
+    requestAnimationFrame(function () {
+      if (host.firstChild) host.classList.add('is-open');
+    });
     return panel;
   }
 
   function confirmDialog(title, message, confirmText, danger) {
     return new Promise(function (resolve) {
+      let settled = false;
+      function done(value) {
+        if (settled) return;
+        settled = true;
+        closeSheet();
+        resolve(value);
+      }
       const panel = el('div', { class: 'sheet-body' }, [
         el('h3', { class: 'sheet-title', text: title }),
         el('p', { class: 'sheet-desc', text: message }),
         el('div', { class: 'sheet-actions' }, [
           el('button', {
             class: 'btn btn--ghost', type: 'button', text: '取消',
-            onclick: function () { closeSheet(); resolve(false); }
+            onclick: function () { done(false); }
           }),
           el('button', {
             class: 'btn ' + (danger ? 'btn--danger' : 'btn--primary'), type: 'button',
             text: confirmText || '确定',
-            onclick: function () { closeSheet(); resolve(true); }
+            onclick: function () { done(true); }
           })
         ])
       ]);
+      openSheet(panel);
       const host = $('#sheet-host');
       if (host) {
         host.addEventListener('click', function once(ev) {
-          if (ev.target === host && !$('.sheet-panel', host)) {
+          if (ev.target.classList && ev.target.classList.contains('sheet-backdrop')) {
             host.removeEventListener('click', once);
-            resolve(false);
+            done(false);
           }
         });
       }
-      openSheet(panel);
     });
   }
 

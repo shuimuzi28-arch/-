@@ -52,6 +52,32 @@
     return { added: true, entry: entry };
   }
 
+  function editMistake(state, id, patch) {
+    const idx = state.mistakes.findIndex(function (m) { return m.id === id; });
+    if (idx === -1) return { ok: false, error: '词条不存在' };
+    const old = state.mistakes[idx];
+    const p = patch || {};
+    const en = String(p.en != null ? p.en : old.en).trim();
+    const zh = String(p.zh != null ? p.zh : old.zh).trim();
+    if (!en || !zh) return { ok: false, error: '英文和中文释义都不能为空' };
+    const key = Id.normalizeWord(en);
+    const dup = state.mistakes.find(function (m) {
+      return m.id !== id && Id.normalizeWord(m.en) === key;
+    });
+    if (dup) return { ok: false, error: '修改词库中已存在「' + en + '」' };
+    const updated = Object.assign({}, old, {
+      id: mistakeId({ en: en }),
+      en: en,
+      zh: zh,
+      phonetic: p.phonetic != null ? String(p.phonetic).trim() : old.phonetic,
+      emoji: p.emoji || old.emoji,
+      scene: p.scene || old.scene,
+      customImage: p.customImage != null ? p.customImage : old.customImage
+    });
+    state.mistakes[idx] = updated;
+    return { ok: true, entry: updated };
+  }
+
   function removeMistake(state, id) {
     const before = state.mistakes.length;
     state.mistakes = state.mistakes.filter(function (m) { return m.id !== id; });
@@ -84,5 +110,5 @@
     return false;
   }
 
-  return { mistakeId, addMistake, removeMistake, removeByWord, clearMistakes, getByWord, hasDuplicates };
+  return { mistakeId, addMistake, editMistake, removeMistake, removeByWord, clearMistakes, getByWord, hasDuplicates };
 });

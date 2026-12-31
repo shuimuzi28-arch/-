@@ -86,13 +86,18 @@
         return W.wordRow(w, {
           style: style,
           badge: function (item) { return '错 ' + (item.wrongCount || 1) + ' 次'; },
+          onEdit: function (word) { W.editWord(app, Config.mistakeLibraryId, word); },
           onEditEmoji: function (word, img) { W.editEmoji(app, Config.mistakeLibraryId, word, img); },
           onUploadImage: function (word, img) { W.uploadImage(app, Config.mistakeLibraryId, word, img); },
           onDelete: function (word) {
-            MS.removeMistake(app.state, word.id);
-            app.save();
-            app.rerender();
-            DOM.toast('已移除 ' + word.en);
+            DOM.confirmDialog('移除错词', '确定从修改词库移除「' + word.en + '」吗？', '移除', true)
+              .then(function (ok) {
+                if (!ok) return;
+                MS.removeMistake(app.state, word.id);
+                app.save();
+                app.rerender();
+                DOM.toast('已移除 ' + word.en);
+              });
           }
         });
       }))

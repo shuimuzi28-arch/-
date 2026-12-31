@@ -85,6 +85,12 @@
     img.style.cursor = 'pointer';
 
     const actions = el('div', { class: 'word-row__actions' });
+    if (o.onEdit) {
+      actions.appendChild(el('button', {
+        type: 'button', class: 'mini-btn', title: '编辑词条', text: '✏️',
+        onclick: function () { o.onEdit(word); }
+      }));
+    }
     if (o.onEditEmoji) {
       actions.appendChild(el('button', {
         type: 'button', class: 'mini-btn', title: '更换词义图像', text: '😀',
@@ -152,6 +158,66 @@
       });
   }
 
+  function editWord(app, libId, word) {
+    const LS = PW.LibraryService;
+    const enInput = el('input', { class: 'input', id: 'edit-word-en', value: word.en, maxlength: 60 });
+    const zhInput = el('input', { class: 'input', id: 'edit-word-zh', value: word.zh || '', maxlength: 120 });
+    const phInput = el('input', { class: 'input', id: 'edit-word-ph', value: word.phonetic || '', maxlength: 60, placeholder: '选填，如 /ˈhæpi/' });
+
+    function save() {
+      const en = enInput.value.trim();
+      const zh = zhInput.value.trim();
+      const phonetic = phInput.value.trim();
+      if (!LS.VALID_EN.test(en)) {
+        return DOM.toast('英文只支持字母、空格、连字符和撇号', 'error');
+      }
+      if (!zh) return DOM.toast('请填写中文释义', 'error');
+      const patch = { en: en, zh: zh, phonetic: phonetic };
+      if (!word.customImage && (en !== word.en || zh !== word.zh)) {
+        const mapped = SemanticMap.mapWord(en, zh);
+        patch.emoji = mapped.emoji;
+        patch.scene = mapped.scene;
+      }
+      if (libId === PW.Config.mistakeLibraryId) {
+        const res = PW.MistakeService.editMistake(app.state, word.id, patch);
+        if (!res.ok) return DOM.toast(res.error, 'error');
+      } else {
+        const lib = LS.getLibrary(app.state, libId);
+        const dup = lib.words.find(function (w) {
+          return w.id !== word.id && PW.Id.normalizeWord(w.en) === PW.Id.normalizeWord(en);
+        });
+        if (dup) return DOM.toast('该词库中已存在「' + en + '」', 'error');
+        LS.updateWord(app.state, libId, word.id, patch);
+      }
+      app.save();
+      DOM.closeSheet();
+      app.rerender();
+      DOM.toast('已更新「' + en + '」');
+    }
+
+    const content = el('div', { class: 'sheet-body' }, [
+      el('h3', { class: 'sheet-title', text: '编辑词条' }),
+      el('p', { class: 'sheet-desc', text: '修改英文或中文释义后，会自动重新匹配词义图像' }),
+      el('div', { class: 'field' }, [
+        el('label', { class: 'field__label', text: '英文单词' }),
+        enInput
+      ]),
+      el('div', { class: 'field' }, [
+        el('label', { class: 'field__label', text: '中文释义' }),
+        zhInput
+      ]),
+      el('div', { class: 'field' }, [
+        el('label', { class: 'field__label', text: '音标（选填）' }),
+        phInput
+      ]),
+      el('div', { class: 'sheet-actions' }, [
+        el('button', { type: 'button', class: 'btn btn--ghost', text: '取消', onclick: DOM.closeSheet }),
+        el('button', { type: 'button', class: 'btn btn--primary', text: '保存', onclick: save })
+      ])
+    ]);
+    DOM.openSheet(content);
+  }
+
   function editEmoji(app, libId, word, imgNode) {
     openEmojiPicker(word.emoji, function (emoji) {
       PW.LibraryService.updateWord(app.state, libId, word.id, { emoji: emoji, customImage: '' });
@@ -184,8 +250,36 @@
     input.click();
   }
 
+  // 词义图 + 人物姿势层：Canvas 仅绘制底色与词义物件，人物由 DOM 叠加，兼容 file://
+  function wordPicture(word, opts) {
+    const o = opts || {};
+    const style = o.style || (PW.Config && PW.Config.defaultSettings.imageStyle) || 'minimal';
+    const pose = ImageService.getPose(word, o);
+    if (!pose.enabled) {
+      return el('img', {
+        class: 'word-pic__single' + (o.compact ? ' word-pic__single--compact' : ''),
+        src: ImageService.getImage(word, { style: style }),
+        alt: word.en
+      });
+    }
+    const L = pose.layout;
+    const box = el('div', { class: 'word-picture' + (o.compact ? ' word-picture--compact' : '') });
+    box.appendChild(el('img', {
+      class: 'word-picture__base',
+      src: ImageService.getImage(word, { style: style, compose: true }),
+      alt: word.en
+    }));
+    box.appendChild(el('img', {
+      class: 'word-picture__pose',
+      src: pose.src,
+      alt: '',
+      style: 'left:' + (L.px * 100) + '%;top:' + (L.py * 100) + '%;width:' + (L.pw * 100) + '%'
+    }));
+    return box;
+  }
+
   PW.Widgets = {
-    libCover, libChips, openEmojiPicker, wordRow, emptyState, header, backButton,
-    confirmDeleteWord, editEmoji, uploadImage
+    libCover, libChips, openEmojiPicker, wordRow, wordPicture, emptyState, header, backButton,
+    confirmDeleteWord, editWord, editEmoji, uploadImage
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

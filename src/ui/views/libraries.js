@@ -96,6 +96,7 @@
       filtered.slice(0, limit).forEach(function (w) {
         listHost.appendChild(W.wordRow(w, {
           style: style,
+          onEdit: function (word) { W.editWord(app, libId, word); },
           onEditEmoji: function (word, img) { W.editEmoji(app, libId, word, img); },
           onUploadImage: function (word, img) { W.uploadImage(app, libId, word, img); },
           onDelete: function (word) { W.confirmDeleteWord(app, libId, word); }

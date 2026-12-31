@@ -1,7 +1,8 @@
 (function (root, factory) {
   const deps = {
     Config: root.PW && root.PW.Config,
-    Id: root.PW && root.PW.Id
+    Id: root.PW && root.PW.Id,
+    PoseCatalog: root.PW && root.PW.PoseCatalog
   };
   const api = factory(deps);
   root.PW = root.PW || {};
@@ -12,6 +13,7 @@
 
   const Config = deps.Config || (typeof require === 'function' ? require('../config.js') : null);
   const Id = deps.Id || (typeof require === 'function' ? require('../utils/id.js') : null);
+  const PoseCatalog = deps.PoseCatalog || (typeof require === 'function' ? require('../data/pose-catalog.js') : null);
 
   const PALETTES = {
     food:     { a: '#FFF0D9', b: '#FFD3A5', glow: '#FFB36B', deco: '#E58A4B', ink: '#9A4B20' },
@@ -34,6 +36,39 @@
   };
 
   const cache = new Map();
+  let currentCharacterStyle = 'soft';
+
+  function setCharacterStyle(style) {
+    const next = style === 'none' || style === 'castle' ? style : 'soft';
+    if (next !== currentCharacterStyle) {
+      currentCharacterStyle = next;
+      cache.clear();
+    }
+  }
+
+  function getCharacterStyle() {
+    return currentCharacterStyle;
+  }
+
+  function getPose(word, options) {
+    const opts = options || {};
+    const style = opts.characterStyle || currentCharacterStyle;
+    if (style === 'none' || !PoseCatalog || (word && word.customImage)) {
+      return { enabled: false };
+    }
+    const info = PoseCatalog.selectPose(word || {});
+    const dir = (Config && Config.poseAssetDir) || 'assets/character/poses-soft/';
+    return {
+      enabled: true,
+      comboId: info.comboId,
+      src: dir + info.comboId + '.webp',
+      layout: info.layoutCfg,
+      layoutId: info.layout,
+      pose: info.pose,
+      face: info.face,
+      height: info.height
+    };
+  }
 
   function getPalette(scene) {
     return PALETTES[scene] || PALETTES.abstract;
@@ -65,19 +100,18 @@
   }
 
   function drawDecor(ctx, scene, size, rand, palette, minimal) {
+    // 简约风：仅保留极淡的场景几何底纹，无星芒与多余点缀
+    if (minimal) return;
     const c = palette.deco;
     ctx.save();
-    ctx.globalAlpha = minimal ? 0.10 : 0.16;
-    ctx.strokeStyle = c;
+    ctx.globalAlpha = 0.07;
     ctx.fillStyle = c;
-
     if (scene === 'city' || scene === 'work' || scene === 'school') {
-      const count = minimal ? 3 : 6;
-      for (let i = 0; i < count; i += 1) {
-        const bw = size * (0.06 + rand() * 0.08);
-        const bh = size * (0.08 + rand() * 0.18);
-        const bx = size * (0.06 + rand() * 0.82);
-        roundRect(ctx, bx, size - bh - size * 0.06, bw, bh, 6);
+      for (let i = 0; i < 4; i += 1) {
+        const bw = size * (0.07 + rand() * 0.07);
+        const bh = size * (0.08 + rand() * 0.14);
+        const bx = size * (0.08 + rand() * 0.78);
+        roundRect(ctx, bx, size - bh - size * 0.08, bw, bh, 6);
         ctx.fill();
       }
     } else if (scene === 'nature' || scene === 'health' || scene === 'family') {
@@ -87,47 +121,21 @@
       ctx.beginPath();
       ctx.arc(size * 0.82, size * 1.05, size * 0.32, Math.PI, 0);
       ctx.fill();
-    } else if (scene === 'weather' || scene === 'emotion' || scene === 'abstract') {
-      for (let i = 0; i < (minimal ? 2 : 4); i += 1) {
-        ctx.beginPath();
-        ctx.arc(size * (0.15 + rand() * 0.7), size * (0.15 + rand() * 0.7), size * (0.03 + rand() * 0.06), 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (scene === 'tech' || scene === 'sports' || scene === 'travel') {
-      ctx.lineWidth = Math.max(2, size * 0.008);
-      for (let i = 0; i < (minimal ? 3 : 6); i += 1) {
-        const x1 = size * rand();
-        const y1 = size * rand();
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x1 + size * (0.06 + rand() * 0.12), y1 + size * (0.04 + rand() * 0.1));
-        ctx.stroke();
-      }
     } else {
-      for (let i = 0; i < (minimal ? 3 : 7); i += 1) {
+      for (let i = 0; i < 3; i += 1) {
         ctx.beginPath();
-        ctx.arc(size * rand(), size * rand(), size * (0.012 + rand() * 0.028), 0, Math.PI * 2);
+        ctx.arc(size * (0.15 + rand() * 0.7), size * (0.15 + rand() * 0.7), size * (0.03 + rand() * 0.05), 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.restore();
-
-    drawSparkle(ctx, size * 0.14, size * 0.14, size * (minimal ? 0.018 : 0.03), palette.ink);
-    if (!minimal) {
-      drawSparkle(ctx, size * 0.87, size * 0.22, size * 0.022, palette.ink);
-      drawSparkle(ctx, size * 0.82, size * 0.84, size * 0.016, palette.ink);
-    }
   }
 
-  function drawEmoji(ctx, emoji, x, y, fontSize, alpha) {
+  function drawEmoji(ctx, emoji, x, y, fontSize) {
     ctx.save();
-    ctx.globalAlpha = alpha == null ? 1 : alpha;
     ctx.font = fontSize + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(40, 30, 70, 0.16)';
-    ctx.shadowBlur = fontSize * 0.12;
-    ctx.shadowOffsetY = fontSize * 0.06;
     ctx.fillText(emoji, x, y);
     ctx.restore();
   }
@@ -135,7 +143,7 @@
   function render(word, options) {
     const opts = options || {};
     const size = opts.size || Config.imageSize;
-    const style = opts.style || 'vivid';
+    const style = opts.style || 'minimal';
     const minimal = style === 'minimal';
     const scene = word.scene || 'abstract';
     const palette = getPalette(scene);
@@ -146,49 +154,66 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
-    // 背景渐变
-    const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, palette.a);
-    grad.addColorStop(1, palette.b);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+    // 人物互动合成：Canvas 只绘制底色/白圆/物件，人物层由 DOM 叠加，兼容 file://
+    const poseInfo = opts.compose ? getPose(word, opts) : null;
+    if (poseInfo && poseInfo.enabled) {
+      const L = poseInfo.layout;
+      ctx.fillStyle = palette.a;
+      ctx.fillRect(0, 0, size, size);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(size * 0.5, size * 0.5, size * 0.36, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, size * 0.005);
+      ctx.strokeStyle = palette.b;
+      ctx.stroke();
+      ctx.restore();
 
-    // 中央柔光
-    const glow = ctx.createRadialGradient(size * 0.5, size * 0.46, size * 0.05, size * 0.5, size * 0.46, size * 0.46);
-    glow.addColorStop(0, 'rgba(255,255,255,0.72)');
-    glow.addColorStop(0.7, 'rgba(255,255,255,0.18)');
-    glow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = glow;
+      if (L.propSize > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.42;
+        drawSparkle(ctx, size * 0.17, size * 0.22, size * 0.016, palette.deco);
+        drawSparkle(ctx, size * 0.84, size * 0.28, size * 0.013, palette.deco);
+        drawSparkle(ctx, size * 0.80, size * 0.78, size * 0.011, palette.deco);
+        ctx.restore();
+        drawEmoji(ctx, word.emoji || '✨', size * L.propX, size * L.propY, size * L.propSize);
+      }
+
+      ctx.save();
+      roundRect(ctx, 2, 2, size - 4, size - 4, size * 0.06);
+      ctx.lineWidth = Math.max(2, size * 0.005);
+      ctx.strokeStyle = palette.b;
+      ctx.stroke();
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    // 纯色浅底，简约无渐变
+    ctx.fillStyle = palette.a;
     ctx.fillRect(0, 0, size, size);
 
     drawDecor(ctx, scene, size, rand, palette, minimal);
 
-    // 主体圆形光环
+    // 中央细描边圆
     ctx.save();
     ctx.beginPath();
-    ctx.arc(size * 0.5, size * 0.5, size * (minimal ? 0.31 : 0.33), 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.arc(size * 0.5, size * 0.5, size * 0.32, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.lineWidth = size * 0.006;
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = Math.max(2, size * 0.005);
+    ctx.strokeStyle = palette.b;
     ctx.stroke();
     ctx.restore();
 
-    // 主语义图像（emoji）
-    drawEmoji(ctx, word.emoji || '✨', size * 0.5, size * 0.5, size * (minimal ? 0.42 : 0.46), 1);
+    // 主语义图像（emoji），画面不含任何文字
+    drawEmoji(ctx, word.emoji || '✨', size * 0.5, size * 0.5, size * 0.44);
 
-    if (!minimal) {
-      // 两个随机的呼应小元素，丰富画面但不加文字
-      const accents = ['✨', '✦', '💫', '🌟'];
-      drawEmoji(ctx, accents[Math.floor(rand() * accents.length)], size * 0.22, size * 0.28, size * 0.085, 0.9);
-      drawEmoji(ctx, accents[Math.floor(rand() * accents.length)], size * 0.80, size * 0.74, size * 0.07, 0.85);
-    }
-
-    // 柔和描边
+    // 极细外框
     ctx.save();
-    roundRect(ctx, 2, 2, size - 4, size - 4, size * 0.085);
-    ctx.lineWidth = size * 0.008;
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    roundRect(ctx, 2, 2, size - 4, size - 4, size * 0.06);
+    ctx.lineWidth = Math.max(2, size * 0.005);
+    ctx.strokeStyle = palette.b;
     ctx.stroke();
     ctx.restore();
 
@@ -197,9 +222,10 @@
 
   function getImage(word, options) {
     const opts = options || {};
-    const style = opts.style || 'vivid';
     if (word.customImage) return word.customImage;
-    const key = [word.id || word.en, word.emoji, word.scene, style, opts.size || Config.imageSize].join('|');
+    const charStyle = opts.characterStyle || currentCharacterStyle;
+    const key = [word.id || word.en, word.emoji, word.scene, opts.style || 'minimal',
+      opts.size || Config.imageSize, opts.compose ? 'compose:' + charStyle : 'plain'].join('|');
     if (cache.has(key)) return cache.get(key);
     const url = render(word, opts);
     if (url) cache.set(key, url);
@@ -236,5 +262,8 @@
     });
   }
 
-  return { PALETTES, getPalette, render, getImage, clearCache, compressFile };
+  return {
+    PALETTES, getPalette, render, getImage, clearCache, compressFile,
+    setCharacterStyle, getCharacterStyle, getPose
+  };
 });

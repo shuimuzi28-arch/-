@@ -1,7 +1,8 @@
 (function (root, factory) {
   const deps = {
     Config: root.PW && root.PW.Config,
-    Errors: root.PW && root.PW.Errors
+    Errors: root.PW && root.PW.Errors,
+    Id: root.PW && root.PW.Id
   };
   const api = factory(deps);
   root.PW = root.PW || {};
@@ -12,17 +13,23 @@
 
   const Config = deps.Config || (typeof require === 'function' ? require('../config.js') : null);
   const Errors = deps.Errors || (typeof require === 'function' ? require('../errors.js') : null);
+  const Id = deps.Id || (typeof require === 'function' ? require('../utils/id.js') : null);
 
   const KEY = Config.storageKey;
 
   function createState(builtinLibraries) {
     return {
       version: 1,
+      builtinVocabVersion: Number(Config.builtinVocabVersion) || 0,
       settings: Object.assign({}, Config.defaultSettings),
       libraries: (builtinLibraries || []).map(function (lib) {
         return JSON.parse(JSON.stringify(lib));
       }),
       mistakes: [],
+      groupProgress: {},
+      groupExtra: {},
+      customGroups: {},
+      deletedAutoGroups: {},
       stats: { studied: 0, correct: 0, wrong: 0, sessions: 0 },
       updatedAt: Date.now()
     };
@@ -47,9 +54,14 @@
 
   function normalize(state) {
     state.version = state.version || 1;
+    state.builtinVocabVersion = Number(state.builtinVocabVersion) || 0;
     state.settings = Object.assign({}, Config.defaultSettings, state.settings || {});
     state.libraries = Array.isArray(state.libraries) ? state.libraries : [];
     state.mistakes = Array.isArray(state.mistakes) ? state.mistakes : [];
+    state.groupProgress = (state.groupProgress && typeof state.groupProgress === 'object') ? state.groupProgress : {};
+    state.groupExtra = (state.groupExtra && typeof state.groupExtra === 'object') ? state.groupExtra : {};
+    state.customGroups = (state.customGroups && typeof state.customGroups === 'object') ? state.customGroups : {};
+    state.deletedAutoGroups = (state.deletedAutoGroups && typeof state.deletedAutoGroups === 'object') ? state.deletedAutoGroups : {};
     state.stats = Object.assign({ studied: 0, correct: 0, wrong: 0, sessions: 0 }, state.stats || {});
     return state;
   }
@@ -62,6 +74,43 @@
     } catch (err) {
       throw new Errors.StorageError('本地存储空间不足，请清理自定义图片或导出备份后重试', err);
     }
+  }
+
+  // 将新版内置词表合并进旧本地词库：以新版词表为基底，保留用户手工改写与自定义图片
+  function mergeBuiltinLibrary(oldLib, freshLib) {
+    const fresh = JSON.parse(JSON.stringify(freshLib));
+    const oldWords = Array.isArray(oldLib.words) ? oldLib.words : [];
+    const freshWords = Array.isArray(fresh.words) ? fresh.words : [];
+    const oldByKey = new Map();
+    oldWords.forEach(function (w) { oldByKey.set(Id.normalizeWord(w.en), w); });
+
+    const merged = freshWords.map(function (fw) {
+      const ow = oldByKey.get(Id.normalizeWord(fw.en));
+      if (!ow || (!ow.userEdited && !ow.customImage)) return fw;
+      const copy = Object.assign({}, fw);
+      if (ow.userEdited) {
+        copy.zh = ow.zh;
+        if (ow.phonetic) copy.phonetic = ow.phonetic;
+        if (ow.pos) copy.pos = ow.pos;
+      }
+      if (ow.customImage) copy.customImage = ow.customImage;
+      return copy;
+    });
+
+    const freshKeys = new Set(freshWords.map(function (w) { return Id.normalizeWord(w.en); }));
+    oldWords.forEach(function (ow) {
+      const k = Id.normalizeWord(ow.en);
+      if (!k || freshKeys.has(k)) return;
+      // 旧库中用户自行新增的词条保留，用户删掉的旧内置词不回填
+      if (ow.userEdited || ow.customImage || ow.userAdded) {
+        merged.push(JSON.parse(JSON.stringify(ow)));
+      }
+    });
+
+    return Object.assign({}, fresh, {
+      name: oldLib.name || fresh.name,
+      words: merged
+    });
   }
 
   function ensureInitialized(builtinLibraries) {
@@ -77,13 +126,19 @@
       save(state);
       return state;
     }
-    // 补齐内置词库（版本升级或用户删除后恢复）
-    const ids = new Set(state.libraries.map(function (lib) { return lib.id; }));
-    (builtinLibraries || []).forEach(function (lib) {
-      if (!ids.has(lib.id)) {
+    const builtins = builtinLibraries || [];
+    const targetVersion = Number(Config.builtinVocabVersion) || 0;
+    const needUpgrade = (Number(state.builtinVocabVersion) || 0) < targetVersion;
+    // 补齐内置词库；版本升级时把新词表合并进已存在的旧词库
+    builtins.forEach(function (lib) {
+      const idx = state.libraries.findIndex(function (item) { return item.id === lib.id; });
+      if (idx === -1) {
         state.libraries.push(JSON.parse(JSON.stringify(lib)));
+      } else if (needUpgrade) {
+        state.libraries[idx] = mergeBuiltinLibrary(state.libraries[idx], lib);
       }
     });
+    state.builtinVocabVersion = targetVersion;
     save(state);
     return state;
   }

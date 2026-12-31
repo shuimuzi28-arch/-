@@ -1534,10 +1534,12 @@
     ['zephyr', '和风', '🍃', 'weather', '/ˈzefrə/', 'n.']
   ];
 
-  function expand(code, title, desc, category, rows) {
-    const seen = new Set();
+  function expand(code, title, desc, category, rows, globalSeen) {
+    const VocabExtra = (typeof require === 'function' ? require('./vocab-extra.js') : (globalThis.PW && globalThis.PW.VocabExtra));
+    const merged = rows.concat((VocabExtra && VocabExtra[code]) || []);
+    const seen = globalSeen || new Set();
     const words = [];
-    rows.forEach(function (row, index) {
+    merged.forEach(function (row, index) {
       const en = String(row[0] || '').trim();
       if (!en || seen.has(en.toLowerCase())) return;
       seen.add(en.toLowerCase());
@@ -1564,12 +1566,13 @@
   }
 
   function getBuiltinLibraries() {
+    const seen = new Set();
     return [
-      expand('daily', '日常高频词', '吃喝住行、亲友自然，最贴近生活的高频表达', 'common', DAILY),
-      expand('zhongkao', '中考核心词', '初中必备核心动词、形容词与常考搭配', 'exam', ZHONGKAO),
-      expand('gaokao', '高考核心词', '高中大纲高频与读写关键学术词', 'exam', GAOKAO),
-      expand('cet4', '大学四级高频', '四级真题高频词，覆盖阅读与听力场景', 'exam', CET4),
-      expand('cet6', '六级 · 考研进阶', '高阶辨析与学术写作核心词汇', 'exam', CET6)
+      expand('daily', '日常高频词', '吃喝住行、亲友自然，最贴近生活的高频表达', 'common', DAILY, seen),
+      expand('zhongkao', '中考核心词', '初中必备核心动词、形容词与常考搭配', 'exam', ZHONGKAO, seen),
+      expand('gaokao', '高考核心词', '高中大纲高频与读写关键学术词', 'exam', GAOKAO, seen),
+      expand('cet4', '大学四级高频', '四级真题高频词，覆盖阅读与听力场景', 'exam', CET4, seen),
+      expand('cet6', '六级 · 考研进阶', '高阶辨析与学术写作核心词汇', 'exam', CET6, seen)
     ];
   }
 

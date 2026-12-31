@@ -8,6 +8,7 @@
   const Storage = PW.Storage;
   const BuiltinLists = PW.BuiltinLists;
   const ImageService = PW.ImageService;
+  const Theme = PW.Theme;
 
   function render(rootNode, app) {
     const s = app.state.settings;
@@ -27,7 +28,7 @@
     });
 
     const styleSeg = el('div', { class: 'segmented' });
-    [['vivid', '活泼插画'], ['minimal', '简约卡片']].forEach(function (pair) {
+    [['minimal', '纯色简约'], ['vivid', '淡纹简约']].forEach(function (pair) {
       styleSeg.appendChild(el('button', {
         type: 'button', class: s.imageStyle === pair[0] ? 'is-active' : '', text: pair[1],
         onclick: function () {
@@ -38,6 +39,51 @@
           DOM.toast('已切换为' + pair[1]);
         }
       }));
+    });
+
+    const themeGrid = el('div', { class: 'theme-picker' });
+    (Config.themes || []).forEach(function (t) {
+      themeGrid.appendChild(el('button', {
+        type: 'button',
+        class: 'theme-option' + ((s.theme || 'ink') === t.id ? ' is-active' : ''),
+        onclick: function () {
+          s.theme = t.id;
+          Theme.applyTheme(t.id);
+          app.save();
+          app.rerender();
+          DOM.toast('主题已切换为 ' + t.code + ' · ' + t.name);
+        }
+      }, [
+        el('div', { class: 'theme-option__head' }, [
+          el('span', { class: 'theme-option__code', text: t.code }),
+          el('span', { class: 'theme-option__name', text: t.name })
+        ]),
+        el('div', { class: 'theme-option__desc', text: t.desc }),
+        el('div', { class: 'theme-option__sw' }, (t.sw || []).map(function (c) {
+          return el('i', { style: 'background:' + c });
+        }))
+      ]));
+    });
+
+    const charGrid = el('div', { class: 'char-picker' });
+    (Config.characters || []).forEach(function (c) {
+      charGrid.appendChild(el('button', {
+        type: 'button',
+        class: 'char-option' + (s.characterStyle === c.id ? ' is-active' : ''),
+        onclick: function () {
+          s.characterStyle = c.id;
+          ImageService.setCharacterStyle(c.id);
+          app.save();
+          app.rerender();
+          DOM.toast('人物形象已切换为' + c.name);
+        }
+      }, [
+        c.avatar
+          ? el('img', { class: 'char-option__ava', src: c.avatar, alt: c.name })
+          : el('div', { class: 'char-option__ava char-option__ava--none', text: '🚫' }),
+        el('div', { class: 'char-option__name', text: c.name }),
+        el('div', { class: 'char-option__desc', text: c.desc })
+      ]));
     });
 
     rootNode.appendChild(el('div', { class: 'settings-list' }, [
@@ -59,6 +105,17 @@
         ]),
         el('div', { class: 'switch-row' }, [
           el('div', {}, [
+            el('div', { class: 'switch-row__title', text: '显示速记提示' }),
+            el('div', { class: 'switch-row__desc', text: '关闭后隐藏音标、模式标签、操作提示等辅助文字' })
+          ]),
+          el('button', {
+            type: 'button', class: 'switch' + (s.showHints ? ' is-on' : ''),
+            'aria-label': '显示速记提示',
+            onclick: function () { s.showHints = !s.showHints; app.save(); app.rerender(); }
+          })
+        ]),
+        el('div', { class: 'switch-row' }, [
+          el('div', {}, [
             el('div', { class: 'switch-row__title', text: '答对后自动移出错词' }),
             el('div', { class: 'switch-row__desc', text: '重学修改词库时答对即视为掌握' })
           ]),
@@ -69,7 +126,19 @@
         ])
       ]),
       el('div', { class: 'settings-group' }, [
+        el('div', { class: 'settings-group__title', text: '主题风格' }),
+        el('div', { class: 'field', style: 'margin:10px 0 4px' }, [
+          el('label', { class: 'field__label', text: '界面主题（A / B / E / H / J / K）' }),
+          themeGrid
+        ]),
+        el('div', { class: 'hint', text: '切换后作用于首页、词库、设置与速记页；词义配图仍保留语义场景配色以保证识别度。' })
+      ]),
+      el('div', { class: 'settings-group' }, [
         el('div', { class: 'settings-group__title', text: '词义图片' }),
+        el('div', { class: 'field', style: 'margin:10px 0 12px' }, [
+          el('label', { class: 'field__label', text: '人物形象' }),
+          charGrid
+        ]),
         el('div', { class: 'field', style: 'margin:10px 0 8px' }, [
           el('label', { class: 'field__label', text: '配图风格' }),
           styleSeg
@@ -109,6 +178,7 @@
                   Storage.clear();
                   app.state = Storage.ensureInitialized(BuiltinLists.getBuiltinLibraries());
                   app.prefs = { libId: app.state.libraries[0].id, mode: 1 };
+                  Theme.applyTheme(app.state.settings.theme || 'ink');
                   app.save();
                   app.rerender();
                   DOM.toast('已重置为初始状态');

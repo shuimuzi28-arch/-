@@ -83,13 +83,14 @@
 
   function fromDelimited(text) {
     const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
-    const first = lines.find(function (l) { return l.trim(); }) || '';
-    const delimiter = first.indexOf('\t') !== -1 ? '\t' : (first.indexOf(',') !== -1 ? ',' : (first.indexOf(';') !== -1 ? ';' : null));
     const rows = [];
     lines.forEach(function (raw) {
       const line = raw.trim();
       if (!line) return;
       let cols;
+      // 逐行识别分隔符，兼容混排（如首行空格分隔、后续行逗号分隔）
+      const delimiter = line.indexOf('\t') !== -1 ? '\t'
+        : (line.indexOf(',') !== -1 ? ',' : (line.indexOf(';') !== -1 ? ';' : null));
       if (delimiter) {
         cols = splitCsvLine(line, delimiter);
       } else if (/\s{2,}|\s+[-–—]\s+/.test(line)) {
@@ -186,7 +187,7 @@
     const lib = getLibrary(state, libId);
     const idx = lib.words.findIndex(function (w) { return w.id === wordId; });
     if (idx === -1) throw new Errors.NotFoundError('词条不存在');
-    lib.words[idx] = Object.assign({}, lib.words[idx], patch);
+    lib.words[idx] = Object.assign({}, lib.words[idx], patch, { userEdited: true });
     return lib.words[idx];
   }
 

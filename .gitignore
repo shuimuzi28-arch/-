@@ -17,3 +17,11 @@ Thumbs.db
 node_modules/
 dist/
 build/
+
+# Design review artifacts & unused raw character assets
+/theme-preview.html
+/character-*.html
+/pose-sample-review.html
+/assets/character/corner.png
+/assets/character/portrait.png
+/assets/character/poses-sample/

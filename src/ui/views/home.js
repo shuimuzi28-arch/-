@@ -6,6 +6,16 @@
   const W = PW.Widgets;
   const Config = PW.Config;
 
+  function charAvatar(style) {
+    const c = (Config.characters || []).find(function (x) { return x.id === style; });
+    if (!c || !c.avatar || style === 'none') {
+      return el('div', { class: 'hero__deco', text: '⚡' });
+    }
+    return el('div', { class: 'hero__avatar' }, [
+      el('img', { src: c.avatar, alt: c.name })
+    ]);
+  }
+
   function render(rootNode, app) {
     const state = app.state;
     const prefs = app.prefs;
@@ -37,7 +47,7 @@
           el('div', { class: 'hero__stat-label', text: '可用词库' })
         ])
       ]),
-      el('div', { class: 'hero__deco', text: '⚡' })
+      charAvatar(state.settings.characterStyle)
     ]);
 
     const libSection = el('section', { class: 'section' }, [
@@ -79,6 +89,10 @@
       modeList
     ]);
 
+    const groupEntry = (selectedLib && prefs.libId !== Config.mistakeLibraryId)
+      ? buildGroupEntry(app, selectedLib)
+      : null;
+
     const cta = el('div', { class: 'sticky-cta' }, [
       el('button', {
         type: 'button',
@@ -95,7 +109,28 @@
     rootNode.appendChild(hero);
     rootNode.appendChild(libSection);
     rootNode.appendChild(modeSection);
+    if (groupEntry) rootNode.appendChild(groupEntry);
     rootNode.appendChild(cta);
+  }
+
+  function buildGroupEntry(app, lib) {
+    const AS = PW.ArticleService;
+    if (!AS || !AS.getGroups(lib).length) return null;
+    const builtin = AS.getBuiltinArticle();
+    return el('button', {
+      type: 'button', class: 'feature-entry',
+      onclick: function () { app.openSubView('study-articles'); }
+    }, [
+      el('div', { class: 'feature-entry__icon', text: '📖' }),
+      el('div', { class: 'feature-entry__body' }, [
+        el('div', { class: 'feature-entry__title', text: '速记文章' }),
+        el('div', {
+          class: 'feature-entry__sub',
+          text: '内置 ' + builtin.totalWords + ' 词范文 · 分组可新建/删除 · 每组自由选词'
+        })
+      ]),
+      el('span', { class: 'feature-entry__arrow', text: '›' })
+    ]);
   }
 
   function showGuide() {
@@ -105,7 +140,8 @@
       el('div', { class: 'hint', html:
         '<b>⏱ 3 秒自动切换</b>：右上角倒计时归零自动进入下一词；3 秒内可<b>向左滑动</b>手动切换。<br><br>' +
         '<b>🎯 5 种模式</b>：全显 / 英+图 / 仅英文 / 看英选图 / 看图选英。<br><br>' +
-        '<b>📕 修改词库</b>：答题模式选错或超时会自动收录，去重保存；可在「修改词库」里重新速记，也可在词库详情中手动更换每个词的配图或上传自己的图片。'
+        '<b>📕 修改词库</b>：答题模式选错或超时会自动收录，去重保存；可在「修改词库」里重新速记，也可在词库详情中手动更换每个词的配图或上传自己的图片。<br><br>' +
+        '<b>📖 速记文章</b>：首页「速记文章」独立页面内置 30 词范文可直接阅读；分组按进度自动加载，可新建/删除分组、为每组单独增删单词，同一组 5 种模式全部完成后生成英文短文与中文翻译，可单独显示英文、中文或中英对照。'
       }),
       el('div', { style: 'margin-top:18px' }, el('button', {
         type: 'button', class: 'btn btn--primary btn--block', text: '知道了',
