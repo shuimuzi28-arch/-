@@ -7,6 +7,7 @@ Thumbs.db
 
 # Local WorkBuddy project data
 .workbuddy/
+.wbapp_*.genie
 
 # Env & secrets
 .env
